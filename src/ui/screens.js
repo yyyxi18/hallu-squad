@@ -1,0 +1,292 @@
+// src/ui/screens.js — 各階段全螢幕畫面：標題、案件簡報、教官追問、結案決策、計分結算、結局
+// 每個函數回傳 HTMLElement，由 main.js 掛入 #app。
+
+import { DECISIONS, VERDICTS } from '../engine/state.js';
+import { computeScore } from '../engine/scoring.js';
+
+function screenShell(className) {
+  const div = document.createElement('div');
+  div.className = `screen ${className || ''}`;
+  return div;
+}
+
+/* ---------- 標題畫面 ---------- */
+export function renderTitle(ctx, hasSave) {
+  const s = screenShell('title-screen');
+  const card = document.createElement('div');
+  card.className = 'title-card';
+  card.innerHTML = `
+    <span class="title-symbol" aria-hidden="true"></span>
+    <p class="title-kicker">生成式 AI 資訊鑑識遊戲</p>
+    <h1 class="title-logo">幻覺調查局</h1>
+    <p class="title-sub">查證 AI 評估報告，為學校做出有證據支持的採購建議。</p>`;
+  const btns = document.createElement('div');
+  btns.className = 'title-btns';
+  if (hasSave) {
+    const cont = document.createElement('button');
+    cont.className = 'btn primary big';
+    cont.textContent = '▶ 繼續調查';
+    cont.addEventListener('click', () => ctx.continueGame());
+    btns.append(cont);
+  }
+  const fresh = document.createElement('button');
+  fresh.className = `btn ${hasSave ? 'ghost' : 'primary'} big`;
+  fresh.textContent = '開始調查 →';
+  fresh.addEventListener('click', () => ctx.newGame());
+  btns.append(fresh);
+  card.append(btns);
+  s.append(card);
+  return s;
+}
+
+/* ---------- 案件簡報（委託人敘述） ---------- */
+export function renderBriefing(ctx) {
+  const s = screenShell('brief-screen');
+  const card = document.createElement('div');
+  card.className = 'brief-card';
+  const c = ctx.caseData.client;
+  card.innerHTML = `
+    <p class="kicker">案件 001｜${ctx.caseData.title}</p>
+    <h2>案件簡報</h2>
+    <div class="client-row"><span class="npc-avatar">🧑‍💼</span>
+      <div><strong>${c.name}</strong><small>${c.role}</small></div></div>
+    <p class="brief-text">${c.brief}</p>
+    <p class="brief-question">❓ ${c.question}</p>`;
+  const go = document.createElement('button');
+  go.className = 'btn primary big';
+  go.textContent = '接受委託，開始調查 →';
+  go.addEventListener('click', () => ctx.acceptCase());
+  card.append(go);
+  s.append(card);
+  return s;
+}
+
+/* ---------- 教官追問 ---------- */
+export function renderFollowUp(ctx) {
+  const s = screenShell('followup-screen');
+  const { caseData, state } = ctx;
+  const claimById = Object.fromEntries(caseData.claims.map((c) => [c.id, c]));
+  const pending = caseData.claims
+    .filter((c) => state.marks[c.id] && !state.followUpAnswers[c.id]);
+  const done = caseData.claims.filter((c) => state.followUpAnswers[c.id]);
+
+  const card = document.createElement('div');
+  card.className = 'followup-card';
+  const heading = document.createElement('header');
+  heading.className = 'npc-head';
+  const avatar = document.createElement('span');
+  avatar.className = 'npc-avatar instructor-avatar';
+  avatar.setAttribute('aria-hidden', 'true');
+  const headingText = document.createElement('div');
+  const head = document.createElement('h2');
+  head.textContent = '教官追問';
+  const sub = document.createElement('p');
+  sub.className = 'task-hint';
+  sub.textContent = `已回答 ${done.length} 題｜待回答 ${pending.length} 題（教官：查證要能說得出依據。）`;
+  headingText.append(head, sub);
+  heading.append(avatar, headingText);
+  card.append(heading);
+
+  if (pending.length > 0) {
+    const claim = pending[0];
+    const q = document.createElement('div');
+    q.className = 'bubble npc';
+    q.innerHTML = `<strong>鑑識教官</strong><p>關於主張 <b>${claim.id}</b>：「${claim.text}」<br>你標記為「${VERDICTS[state.marks[claim.id]]}」。${claim.followUp ? claim.followUp.q : ''}</p>`;
+    card.append(q);
+    const opts = document.createElement('div');
+    opts.className = 'dialog-options';
+    for (const [i, opt] of (claim.followUp ? claim.followUp.options : []).entries()) {
+      const btn = document.createElement('button');
+      btn.className = 'btn option-btn';
+      btn.textContent = opt.text;
+      btn.addEventListener('click', () => {
+        state.followUpAnswers[claim.id] = { choice: opt.text, correct: opt.correct };
+        ctx.save();
+        // 顯示教官回應氣泡後再繼續
+        const fb = document.createElement('div');
+        fb.className = `bubble ${opt.correct ? 'clue' : 'npc'}`;
+        fb.innerHTML = `<strong>鑑識教官</strong><p>${opt.feedback}</p>`;
+        card.append(fb);
+        opts.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        const next = document.createElement('button');
+        next.className = 'btn primary';
+        next.textContent = '繼續 →';
+        next.addEventListener('click', () => ctx.rerender());
+        card.append(next);
+        ctx.save();
+      });
+      opts.append(btn);
+    }
+    card.append(opts);
+  } else {
+    const doneBox = document.createElement('div');
+    doneBox.className = 'bubble clue';
+    const correctCount = done.filter((c) => state.followUpAnswers[c.id].correct).length;
+    doneBox.innerHTML = `<strong>鑑識教官</strong><p>追問全部完成（答對 ${correctCount} / ${done.length}）。你的調查報告可以送出了——做出你的結案建議吧。</p>`;
+    card.append(doneBox);
+    const toDecision = document.createElement('button');
+    toDecision.className = 'btn primary big';
+    toDecision.textContent = '📝 送出結案報告 →';
+    toDecision.addEventListener('click', () => {
+      state.phase = 'decision';
+      ctx.save();
+      ctx.rerender();
+    });
+    card.append(toDecision);
+  }
+  s.append(card);
+  return s;
+}
+
+/* ---------- 結案決策 ---------- */
+export function renderDecision(ctx) {
+  const s = screenShell('decision-screen');
+  const { caseData, state } = ctx;
+  const docById = Object.fromEntries(caseData.documents.map((d) => [d.id, d]));
+  const card = document.createElement('div');
+  card.className = 'decision-card';
+  card.innerHTML = `<h2>結案決策</h2>
+    <p class="task-hint">回答校長的問題：「${caseData.client.question}」選擇你的建議，並勾選支持你結論的證據文件。</p>`;
+
+  const group = document.createElement('div');
+  group.className = 'decision-options';
+  for (const d of DECISIONS) {
+    const btn = document.createElement('button');
+    btn.className = `choice-card ${state.decision === d.id ? 'selected' : ''}`;
+    btn.innerHTML = `<strong>${d.label}</strong><span>${d.desc}</span>`;
+    btn.addEventListener('click', () => {
+      state.decision = d.id;
+      ctx.save();
+      ctx.rerender();
+    });
+    group.append(btn);
+  }
+  card.append(group);
+
+  const pickTitle = document.createElement('h3');
+  pickTitle.textContent = '支持你結論的證據（可多選）';
+  card.append(pickTitle);
+  const picks = document.createElement('div');
+  picks.className = 'pick-list';
+  if (state.collectedDocs.length === 0) {
+    picks.innerHTML = '<p class="task-hint">你還沒有取得任何文件。</p>';
+  }
+  for (const id of state.collectedDocs) {
+    const doc = docById[id];
+    const label = document.createElement('label');
+    label.className = 'pick-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = id;
+    cb.checked = state.evidencePicks.includes(id);
+    cb.addEventListener('change', () => {
+      if (cb.checked && !state.evidencePicks.includes(id)) state.evidencePicks.push(id);
+      state.evidencePicks = state.evidencePicks.filter((p) => p !== id || cb.checked);
+      ctx.save();
+    });
+    label.append(cb, document.createTextNode(` 📄 ${doc ? doc.title : id}`));
+    picks.append(label);
+  }
+  card.append(picks);
+
+  const submit = document.createElement('button');
+  submit.className = 'btn primary big';
+  submit.textContent = '送出結案報告';
+  submit.disabled = !state.decision;
+  submit.addEventListener('click', () => {
+    state.phase = 'results';
+    ctx.save();
+    ctx.rerender();
+  });
+  card.append(submit);
+  s.append(card);
+  return s;
+}
+
+/* ---------- 計分結算 ---------- */
+export function renderResults(ctx) {
+  const s = screenShell('results-screen');
+  const result = computeScore(ctx.caseData, ctx.state);
+  const card = document.createElement('div');
+  card.className = 'results-card';
+  card.innerHTML = `<h2>結算報告</h2>
+    <p class="score-big">總分 <b>${result.total}</b> / ${result.max}
+      <small>（主張準確率 ${Math.round(result.accuracy * 100)}%）</small></p>`;
+
+  const table = document.createElement('table');
+  table.className = 'score-table';
+  table.innerHTML = `<thead><tr><th>項目</th><th>你的判斷</th><th>正解</th><th>得分</th></tr></thead>`;
+  const tb = document.createElement('tbody');
+  for (const r of result.claimRows) {
+    const tr = document.createElement('tr');
+    tr.className = r.correct ? 'ok' : 'bad';
+    tr.innerHTML = `<td>主張 ${r.id}<br><small>${r.text}</small></td>
+      <td>${r.markLabel}${r.note ? `<br><small>${r.note}</small>` : ''}</td>
+      <td>${r.verdictLabel}<br><small>教官：${r.explanation}</small></td>
+      <td>${r.points > 0 ? '+' : ''}${r.points}</td>`;
+    tb.append(tr);
+  }
+  for (const r of result.followUpRows) {
+    const tr = document.createElement('tr');
+    tr.className = r.correct ? 'ok' : 'bad';
+    tr.innerHTML = `<td>追問 ${r.id}</td><td>${r.choice}</td>
+      <td>${r.correct ? '回答正確' : '回答有誤'}</td><td>${r.points > 0 ? '+' : ''}${r.points}</td>`;
+    tb.append(tr);
+  }
+  for (const r of result.linkRows) {
+    const tr = document.createElement('tr');
+    tr.className = r.points > 0 ? 'ok' : '';
+    tr.innerHTML = `<td>連線 ${r.a} ↔ ${r.b}</td><td>${r.relLabel}</td>
+      <td>${r.verdictText}</td><td>${r.points > 0 ? '+' : ''}${r.points}</td>`;
+    tb.append(tr);
+  }
+  const d = result.decision;
+  const dtr = document.createElement('tr');
+  dtr.className = d.correct ? 'ok' : 'bad';
+  dtr.innerHTML = `<td>結案決策</td><td>${d.label}</td><td>${d.correct ? '與教官評估一致' : `教官建議：${d.idealDecision}`}</td><td>${d.points > 0 ? '+' : ''}${d.points}</td>`;
+  tb.append(dtr);
+  for (const p of result.pickRows.items) {
+    const tr = document.createElement('tr');
+    tr.className = p.correct ? 'ok' : '';
+    tr.innerHTML = `<td>結案證據 ${p.id}</td><td>${p.title}</td>
+      <td>${p.correct ? '確實支持你的結論' : '與結論支持度不足'}</td><td>${p.points > 0 ? '+' : ''}${p.points}</td>`;
+    tb.append(tr);
+  }
+  table.append(tb);
+  card.append(table);
+
+  const toEnding = document.createElement('button');
+  toEnding.className = 'btn primary big';
+  toEnding.textContent = '查看結局 →';
+  toEnding.addEventListener('click', () => {
+    ctx.state.phase = 'ending';
+    ctx.save();
+    ctx.rerender();
+  });
+  card.append(toEnding);
+  s.append(card);
+  return s;
+}
+
+/* ---------- 結局 ---------- */
+export function renderEnding(ctx) {
+  const s = screenShell('ending-screen');
+  const result = computeScore(ctx.caseData, ctx.state);
+  const ending = ctx.caseData.ending[ctx.state.decision] || { text: '（沒有結局文字）' };
+  const card = document.createElement('div');
+  card.className = 'ending-card';
+  card.innerHTML = `
+    <p class="kicker">案件 001 結案</p>
+    <h2>🎬 結局</h2>
+    ${result.best ? '<p class="best-badge">🏆 最佳結局</p>' : ''}
+    <p class="ending-text">${ending.text}</p>
+    <p class="score-big">總分 <b>${result.total}</b> / ${result.max}</p>
+    <p class="task-hint">記住：查證的目的不是說「AI 都在騙人」，而是分清哪些有據、哪些還須補強。</p>`;
+  const again = document.createElement('button');
+  again.className = 'btn primary big';
+  again.textContent = '重新開始';
+  again.addEventListener('click', () => ctx.newGame());
+  card.append(again);
+  s.append(card);
+  return s;
+}
