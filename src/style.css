@@ -638,3 +638,11 @@ input[type="checkbox"] { accent-color: var(--green); }
 @media (prefers-reduced-motion: reduce) {
   .iv-msg.is-pending .bubble { animation: none; }
 }
+
+/* §9.5 證據論證能力提示（結案決策畫面） */
+.ability-hint {
+  margin: 10px 0 0; padding: 8px 12px; border-radius: 8px;
+  font-size: 0.9rem; line-height: 1.5;
+  border: 1px dashed rgba(120, 150, 90, 0.6);
+  background: rgba(232, 240, 218, 0.8);
+}

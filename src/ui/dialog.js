@@ -120,7 +120,10 @@ export function openDialogue(ctx, npc) {
     function choose(d) {
       log.append(bubble('你', d.prompt, 'player'));
       log.append(bubble(npc.name, d.reply, 'npc'));
-      if (d.once) state.usedDialogues.push(d.id);
+      if (d.once) {
+        state.usedDialogues.push(d.id);
+        if (typeof ctx.awardSkill === 'function') ctx.awardSkill('interview');
+      }
       if (d.givesClue && !state.clues.includes(d.givesClue)) {
         state.clues.push(d.givesClue);
         log.append(bubble('線索', `💡 ${d.givesClue}`, 'clue'));

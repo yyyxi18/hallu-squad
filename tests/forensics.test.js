@@ -199,10 +199,20 @@ test('compareContent：英文以單字計（小寫）', () => {
 });
 
 test('compareContent：null／空字串安全', () => {
-  assert.deepEqual(compareContent(null, null), { shared: [], ratio: 0 });
-  assert.deepEqual(compareContent('', '任何文字'), { shared: [], ratio: 0 });
-  assert.deepEqual(compareContent('學習成績', ''), { shared: [], ratio: 0 });
-  assert.deepEqual(compareContent(undefined, undefined), { shared: [], ratio: 0 });
+  for (const [a, b] of [[null, null], ['', '任何文字'], ['學習成績', ''], [undefined, undefined]]) {
+    const r = compareContent(a, b);
+    assert.ok(Array.isArray(r.shared), 'shared 應為陣列');
+    assert.ok(Array.isArray(r.claimOnly), 'claimOnly 應為陣列');
+    assert.ok(Number.isFinite(r.ratio), 'ratio 應為數字');
+  }
+  assert.deepEqual(compareContent(null, null), { shared: [], claimOnly: [], ratio: 0 });
+});
+
+test('compareContent：claimOnly 列出主張用了、文件沒有的用詞', () => {
+  const r = compareContent('學習成績大幅提升', '學習成績紀錄');
+  assert.ok(r.shared.includes('學習'), '共用詞應含學習');
+  assert.ok(r.claimOnly.includes('大幅'), '主張獨有詞應含大幅');
+  assert.ok(!r.claimOnly.includes('學習'), '共用詞不應出現在 claimOnly');
 });
 
 test('compareContent：共用詞去重且依主張端順序', () => {

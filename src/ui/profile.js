@@ -3,7 +3,7 @@
 // 資料來源一律由參數傳入（profile 由 growth.js 的 loadProfile／recordCaseResult 取得，
 // caseEntries 由主代理從 case-registry.js 的 CASE_REGISTRY 傳入）；本模組不去抓資料。
 
-import { RANKS, rankFor } from '../engine/growth.js';
+import { RANKS, rankFor, SKILLS, skillLevelFor, SKILL_LEVEL_THRESHOLDS, SKILL_MAX_LEVEL } from '../engine/growth.js';
 import { DECISIONS } from '../engine/state.js';
 
 /** 各階級的展示圖示 */
@@ -108,6 +108,21 @@ export function renderProfile(container, profile, caseEntries) {
   bar.append(barLabel, track);
   container.append(bar);
 
+  // ---- §9.5 鑑識技能樹：三條技能線與各自能力解鎖狀態 ----
+  const skillSection = document.createElement('section');
+  skillSection.className = 'profile-skills';
+  const skillTitle = document.createElement('h3');
+  skillTitle.textContent = '鑑識技能樹';
+  skillSection.append(skillTitle);
+  const skillGrid = document.createElement('div');
+  skillGrid.className = 'skill-grid';
+  const skillXpMap = safeProfile.skills && typeof safeProfile.skills === 'object' ? safeProfile.skills : {};
+  for (const skill of SKILLS) {
+    skillGrid.append(buildSkillCard(skill, Number(skillXpMap[skill.id]) || 0));
+  }
+  skillSection.append(skillGrid);
+  container.append(skillSection);
+
   // ---- 案件圖鑑 ----
   const listSection = document.createElement('section');
   listSection.className = 'profile-cases';
@@ -161,4 +176,59 @@ function buildCaseItem(caseId, titleText, record) {
 
   li.append(name, status);
   return li;
+}
+
+/**
+ * 單一技能卡片：等級、經驗進度條與能力解鎖狀態（§9.5）。
+ * @param {{id:string,name:string,ability:string,abilityDesc:string}} skill
+ * @param {number} xp 該技能累計經驗
+ */
+function buildSkillCard(skill, xp) {
+  const safeXp = Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
+  const level = skillLevelFor(safeXp);
+  const card = document.createElement('div');
+  card.className = `skill-card level-${level}`;
+
+  const head = document.createElement('div');
+  head.className = 'skill-head';
+  const name = document.createElement('strong');
+  name.className = 'skill-name';
+  name.textContent = skill.name;
+  const lvl = document.createElement('span');
+  lvl.className = 'skill-level';
+  lvl.textContent = level >= SKILL_MAX_LEVEL ? 'Lv.MAX 精通' : `Lv.${level}`;
+  head.append(name, lvl);
+  card.append(head);
+
+  // 等級進度（往下一級門檻）。
+  const curThreshold = SKILL_LEVEL_THRESHOLDS[level];
+  const nextThreshold = level < SKILL_MAX_LEVEL ? SKILL_LEVEL_THRESHOLDS[level + 1] : null;
+  let percent = 100;
+  let remainText = '已達精通';
+  if (nextThreshold !== null) {
+    const span = nextThreshold - curThreshold;
+    percent = span > 0 ? Math.round(((safeXp - curThreshold) / span) * 100) : 100;
+    percent = Math.min(100, Math.max(0, percent));
+    remainText = `還差 ${Math.max(0, nextThreshold - safeXp)} 點經驗`;
+  }
+  const track = document.createElement('div');
+  track.className = 'skill-track';
+  const fill = document.createElement('div');
+  fill.className = 'skill-fill';
+  fill.style.width = `${percent}%`;
+  track.append(fill);
+  const xpLabel = document.createElement('small');
+  xpLabel.className = 'skill-xp';
+  xpLabel.textContent = `技能經驗 ${safeXp}｜${remainText}`;
+  card.append(track, xpLabel);
+
+  // 能力（Lv2 解鎖；僅為查證提示，不影響計分）。
+  const ability = document.createElement('p');
+  ability.className = `skill-ability${level >= 2 ? ' unlocked' : ''}`;
+  ability.textContent = level >= 2
+    ? `✨ 已解鎖「${skill.ability}」：${skill.abilityDesc}`
+    : `🔒 Lv2 解鎖「${skill.ability}」：${skill.abilityDesc}`;
+  card.append(ability);
+
+  return card;
 }

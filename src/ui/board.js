@@ -300,7 +300,10 @@ export function renderBoard(ctx) {
       // 已存在同對卡片連線則不重複建立
       const exists = state.links.some((l) =>
         (l.a === linkingFrom && l.b === cardId) || (l.a === cardId && l.b === linkingFrom));
-      if (!exists) state.links.push({ a: linkingFrom, b: cardId, rel: 'support' });
+      if (!exists) {
+        state.links.push({ a: linkingFrom, b: cardId, rel: 'support' });
+        if (typeof ctx.awardSkill === 'function') ctx.awardSkill('source');
+      }
       const prev = document.querySelector('.board-card.linking');
       if (prev) prev.classList.remove('linking');
       linkingFrom = null;
@@ -428,6 +431,7 @@ export function renderBoard(ctx) {
         const link = makeLink(cardId, targetId, state.links);
         if (link) {
           state.links.push(link);
+          if (typeof ctx.awardSkill === 'function') ctx.awardSkill('source');
           ctx.save();
           drawLinks();
           hint.textContent = `已建立「${cardLabel(cardId)}」與「${cardLabel(targetId)}」的支持連線。點線可切換關係，按右鍵可刪除。`;

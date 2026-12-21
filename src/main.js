@@ -9,7 +9,7 @@ import {
 } from './engine/state.js';
 import { listCases, latestCaseEntry, browserImportSpecifier } from './engine/case-registry.js';
 import { computeScore } from './engine/scoring.js';
-import { loadProfile, saveProfile, recordCaseResult, rankFor } from './engine/growth.js';
+import { loadProfile, saveProfile, recordCaseResult, rankFor, addSkillXp, SKILL_XP_PER_ACTION } from './engine/growth.js';
 import { renderScene } from './ui/scenes.js';
 import { renderProfile } from './ui/profile.js';
 import { renderDossier } from './ui/dossier.js';
@@ -125,6 +125,26 @@ const ctx = {
   openTerminal: () => openTerminalPanel(),
   openProfile: () => openProfilePanel(),
   openTools: () => openToolsOverlay(ctx),
+  /** 讀取跨案件調查員檔案（含技能）；供 UI 判斷解鎖與能力。 */
+  getProfile: () => loadProfile(localStorage),
+  /**
+   * 記錄一次技能經驗（§9.5）。回傳 {profile, gained, levelUp}。
+   * 唯一寫入 profile 技能的入口，避免各 UI 模組自行存取 localStorage。
+   */
+  awardSkill: (skillId, amount = SKILL_XP_PER_ACTION) => {
+    const result = addSkillXp(loadProfile(localStorage), skillId, amount);
+    saveProfile(localStorage, result.profile);
+    return result;
+  },
+  /** 內容比對儀使用回呼：新「主張×文件」配對記數據分析經驗（防重複）。 */
+  onCompare: (claimId, docId) => {
+    if (!claimId || !docId || !state.comparedPairs) return;
+    const pairId = `${claimId}::${docId}`;
+    if (state.comparedPairs.includes(pairId)) return;
+    state.comparedPairs.push(pairId);
+    ctx.save();
+    ctx.awardSkill('data', SKILL_XP_PER_ACTION);
+  },
   /** 結算畫面的成長提示（main.js 記錄後填入；null 表示不顯示） */
   growthNotification: null,
   shelfFlavor: () => shelfFlavor(),

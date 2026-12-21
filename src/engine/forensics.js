@@ -237,6 +237,16 @@ export function compareContent(claimText, documentText) {
       shared.push(t);
     }
   }
+  // 主張端用了、但文件完全沒出現的用詞（去重、保留主張端順序）。
+  // 供「邏輯推理」能力（§9.5 數據分析線 Lv2）提示玩家追問落差。
+  const seenOnly = new Set();
+  const claimOnly = [];
+  for (const t of claimTokens) {
+    if (!docSet.has(t) && !seenOnly.has(t)) {
+      seenOnly.add(t);
+      claimOnly.push(t);
+    }
+  }
   const ratio = claimTokens.length === 0 ? 0 : shared.length / claimTokens.length;
-  return { shared, ratio };
+  return { shared, claimOnly, ratio };
 }

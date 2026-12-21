@@ -138,6 +138,7 @@ export function createInitialState() {
     collectedDocs: [],     // 已取得的文件 id
     clues: [],             // 已獲得的線索文字
     usedDialogues: [],     // 已用過的 NPC 對話 id
+    comparedPairs: [],     // 內容比對儀用過的「主張×文件」配對 id（數據分析技能記帳，防重複）
     followUpAnswers: {},   // claimId -> { choice, correct }
     decision: null,        // adopt | conditional | hold
     evidencePicks: [],     // 結案時勾選的支持證據文件 id

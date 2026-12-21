@@ -2,6 +2,7 @@
 // 每個函數回傳 HTMLElement，由 main.js 掛入 #app。
 
 import { DECISIONS, VERDICTS } from '../engine/state.js';
+import { skillLevelFor } from '../engine/growth.js';
 import { computeScore } from '../engine/scoring.js';
 import { buildFeedback } from '../engine/feedback.js';
 import { feedbackToPlainText, passesFactGuard, parseFeedbackText } from '../data/feedback-polish.js';
@@ -235,6 +236,19 @@ export function renderDecision(ctx) {
     picks.append(label);
   }
   card.append(picks);
+
+  // §9.5 證據論證能力（訪談技巧 Lv2）：結案決策畫面顯示證據覆蓋率。
+  const dProfile = typeof ctx.getProfile === 'function' ? ctx.getProfile() : null;
+  const dInterviewXp = dProfile && dProfile.skills ? Number(dProfile.skills.interview) || 0 : 0;
+  if (skillLevelFor(dInterviewXp) >= 2) {
+    const dClaims = Array.isArray(caseData.claims) ? caseData.claims : [];
+    const dLinks = Array.isArray(state.links) ? state.links : [];
+    const covered = dClaims.filter((c) => c && dLinks.some((l) => l && (l.a === c.id || l.b === c.id))).length;
+    const abilityHint = document.createElement('p');
+    abilityHint.className = 'ability-hint ability-hint-interview';
+    abilityHint.textContent = `⚖️ 證據論證：${covered}/${dClaims.length} 條主張已在證據板上連接證據。結案前可補齊未覆蓋主張的證據鏈。`;
+    card.append(abilityHint);
+  }
 
   const submit = document.createElement('button');
   submit.className = 'btn primary big';

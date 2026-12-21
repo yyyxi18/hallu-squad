@@ -14,6 +14,73 @@ export const RANKS = [
   { id: 'chief', name: '首席調查員', minXp: 800 },
 ];
 
+// ---- §9.5 鑑識技能樹：三條技能線，各自對應一個進階能力 ----
+// 技能經驗由實際調查動作累計（來源追蹤＝證據板連線、訪談技巧＝NPC 對話、數據分析＝比對儀使用）；
+// 每條技能達 Lv2 解鎖對應能力（僅提供查證提示，不判定對錯、不影響計分，與 §5 工具原則一致）。
+export const SKILLS = [
+  { id: 'source', name: '來源追蹤', ability: '交叉查證', abilityDesc: '追蹤器額外顯示主張證據文件的同源文件數量。' },
+  { id: 'data', name: '數據分析', ability: '邏輯推理', abilityDesc: '比對儀額外列出主張中未見於文件的用詞。' },
+  { id: 'interview', name: '訪談技巧', ability: '證據論證', abilityDesc: '結案決策畫面額外顯示證據覆蓋率。' },
+];
+
+/** 每次合格的調查動作獲得的技能經驗。 */
+export const SKILL_XP_PER_ACTION = 8;
+
+/** 各技能等級門檻（索引即等級：Lv0＝0、Lv1＝30、Lv2＝80、Lv3＝150）。 */
+export const SKILL_LEVEL_THRESHOLDS = [0, 30, 80, 150];
+
+/** 技能最高等級。 */
+export const SKILL_MAX_LEVEL = SKILL_LEVEL_THRESHOLDS.length - 1;
+
+/**
+ * 依技能經驗值換算等級（0–3）；非法輸入視為 0。
+ * @param {number} xp
+ * @returns {number}
+ */
+export function skillLevelFor(xp) {
+  const n = Number(xp);
+  const safe = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  let level = 0;
+  for (let i = 0; i < SKILL_LEVEL_THRESHOLDS.length; i += 1) {
+    if (safe >= SKILL_LEVEL_THRESHOLDS[i]) level = i;
+  }
+  return level;
+}
+
+/** 建立空白技能經驗物件（三條線歸零）；純函式。 */
+export function createEmptySkills() {
+  return { source: 0, data: 0, interview: 0 };
+}
+
+/**
+ * 把技能經驗寫入調查員檔案。純函式：不修改傳入的 profile，回傳新物件。
+ * 未知技能 id 或非法數額不記任何東西。levelUp 回傳該次是否升級。
+ * @param {{xp:number, rank:string, cases:Object, skills?:Object}|null|undefined} profile
+ * @param {string} skillId
+ * @param {number} amount
+ * @returns {{profile:Object, gained:number, levelUp:boolean}}
+ */
+export function addSkillXp(profile, skillId, amount) {
+  const base = profile && typeof profile === 'object' ? profile : createEmptyProfile();
+  const skills = { ...createEmptySkills(), ...(base.skills && typeof base.skills === 'object' ? base.skills : {}) };
+  const id = typeof skillId === 'string' ? skillId : '';
+  if (!Object.prototype.hasOwnProperty.call(skills, id)) {
+    return { profile: { ...base, skills }, gained: 0, levelUp: false };
+  }
+  const add = Number.isFinite(Number(amount)) && Number(amount) > 0 ? Math.floor(Number(amount)) : 0;
+  const oldXp = Number(skills[id]) || 0;
+  const newXp = oldXp + add;
+  skills[id] = newXp;
+  const levelUp = skillLevelFor(newXp) > skillLevelFor(oldXp);
+  return { profile: { ...base, skills }, gained: add, levelUp };
+}
+
+/** 調查員檔案是否已結過至少一個案件（供 §9.2 工具解鎖判斷）。 */
+export function hasCompletedAnyCase(profile) {
+  const cases = profile && profile.cases && typeof profile.cases === 'object' ? profile.cases : {};
+  return Object.keys(cases).length > 0;
+}
+
 /** 首次結案經驗上限（100 基礎＋準確率 100） */
 const FIRST_CLEAR_XP_CAP = 200;
 
@@ -35,7 +102,7 @@ export function rankFor(xp) {
 
 /** 建立空白（全新）調查員檔案；純函式，每次回傳新物件 */
 export function createEmptyProfile() {
-  return { xp: 0, rank: RANKS[0].id, cases: {} };
+  return { xp: 0, rank: RANKS[0].id, cases: {}, skills: createEmptySkills() };
 }
 
 /** 把任意值夾到 [0,1]；非數字回 0（供 accuracy 使用） */
@@ -68,6 +135,18 @@ function cloneCases(cases) {
   return out;
 }
 
+/** 修復技能經驗物件：逐條補齊為合法非負整數；缺漏或非法歸零。 */
+function sanitizeSkills(raw) {
+  const out = createEmptySkills();
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const key of Object.keys(out)) {
+      const n = Number(raw[key]);
+      out[key] = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+  }
+  return out;
+}
+
 /**
  * 把一次結案寫入調查員檔案。純函式：不修改傳入的 profile，回傳新物件。
  * - 首次結案該案件：記錄 accuracy／decision／firstClear／completedAt，獲得經驗。
@@ -80,12 +159,13 @@ function cloneCases(cases) {
 export function recordCaseResult(profile, { caseId, accuracy, decision, now } = {}) {
   const base = profile && typeof profile === 'object' ? profile : createEmptyProfile();
   const baseCases = base.cases && typeof base.cases === 'object' ? base.cases : {};
+  const baseSkills = sanitizeSkills(base.skills);
   const cleanCaseId = typeof caseId === 'string' ? caseId.trim() : '';
 
   // 無效案件 id：原樣回傳，不記任何東西。
   if (!cleanCaseId) {
     return {
-      profile: { xp: Number(base.xp) || 0, rank: base.rank || RANKS[0].id, cases: cloneCases(baseCases) },
+      profile: { xp: Number(base.xp) || 0, rank: base.rank || RANKS[0].id, cases: cloneCases(baseCases), skills: baseSkills },
       xpGained: 0,
       rankUp: false,
     };
@@ -117,7 +197,7 @@ export function recordCaseResult(profile, { caseId, accuracy, decision, now } = 
 
   const rankUp = rankFor(newXp).id !== rankFor(oldXp).id;
   return {
-    profile: { xp: newXp, rank: rankFor(newXp).id, cases },
+    profile: { xp: newXp, rank: rankFor(newXp).id, cases, skills: baseSkills },
     xpGained: gained,
     rankUp,
   };
@@ -169,7 +249,7 @@ export function loadProfile(storage) {
   }
 
   // rank 以 xp 為準重新推算，避免存檔內容與階級不一致。
-  return { xp, rank: rankFor(xp).id, cases };
+  return { xp, rank: rankFor(xp).id, cases, skills: sanitizeSkills(parsed.skills) };
 }
 
 /**
@@ -186,6 +266,7 @@ export function saveProfile(storage, profile) {
       xp: Number(data.xp) || 0,
       rank: rankFor(Number(data.xp) || 0).id,
       cases: cloneCases(data.cases),
+      skills: sanitizeSkills(data.skills),
     }));
     return true;
   } catch {

@@ -15,6 +15,7 @@ import {
   FORENSIC_TYPE_ORDER,
 } from '../engine/forensics.js';
 import { createOverlay } from './panel.js';
+import { skillLevelFor, hasCompletedAnyCase } from '../engine/growth.js';
 
 const TAB_TRACKER = 'tracker';
 const TAB_COMPARE = 'compare';
@@ -109,6 +110,17 @@ export function renderTools(container, caseData, opts = {}) {
     ? caseData.documents.filter((d) => d && typeof d.id === 'string')
     : [];
 
+  // §9.2 工具解鎖＋§9.5 技能等級：由調查員檔案讀取（此處不寫狀態）。
+  // 未提供 getProfile 時（例如單元測試）比對儀維持可用，向後相容。
+  const profile = typeof opts.getProfile === 'function' ? opts.getProfile() : null;
+  const compareUnlocked = !opts.getProfile || hasCompletedAnyCase(profile);
+  const skillXpOf = (id) => {
+    const n = profile && profile.skills ? Number(profile.skills[id]) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const sourceLevel = skillLevelFor(skillXpOf('source'));
+  const dataLevel = skillLevelFor(skillXpOf('data'));
+
   let activeTab = TAB_TRACKER;
   let selectedClaimId = claims.length ? claims[0].id : null;
   let selectedDocId = null;
@@ -132,7 +144,7 @@ export function renderTools(container, caseData, opts = {}) {
 
   const tabDefs = [
     { key: TAB_TRACKER, label: '🔎 來源追蹤器' },
-    { key: TAB_COMPARE, label: '🧬 內容比對儀' },
+    { key: TAB_COMPARE, label: compareUnlocked ? '🧬 內容比對儀' : '🔒 內容比對儀' },
   ];
   const tabButtons = new Map();
   for (const def of tabDefs) {
@@ -227,6 +239,23 @@ export function renderTools(container, caseData, opts = {}) {
       claimText.textContent = String(claim.text || '');
       body.append(claimText);
 
+      // §9.5 交叉查證能力（來源追蹤 Lv2）：顯示主張證據文件的同源文件數。
+      if (sourceLevel >= 2) {
+        const evIds = Array.isArray(claim.relatedEvidence) ? claim.relatedEvidence : [];
+        const evDocs = documents.filter((d) => evIds.includes(d.id));
+        const sources = new Set(evDocs.map((d) => d.source).filter(Boolean));
+        if (sources.size) {
+          let sameCount = 0;
+          for (const d of documents) {
+            if (d.source && sources.has(d.source) && !evIds.includes(d.id)) sameCount += 1;
+          }
+          const ab = document.createElement('p');
+          ab.className = 'ft-ability ft-ability-source';
+          ab.textContent = `🔍 交叉查證：這份主張的證據文件出處為「${[...sources].join('、')}」；本案另有 ${sameCount} 份文件出自相同出處，值得交叉比對。`;
+          body.append(ab);
+        }
+      }
+
       const findings = traceSource(claim, documents);
       const hintNote = document.createElement('p');
       hintNote.className = 'ft-hint-note';
@@ -282,6 +311,20 @@ export function renderTools(container, caseData, opts = {}) {
 
   // ---- 分頁二：內容比對儀 ----
   function renderCompare() {
+    // §9.2：完成第一個案件前鎖定內容比對儀。
+    if (!compareUnlocked) {
+      const locked = document.createElement('div');
+      locked.className = 'ft-locked';
+      const head = document.createElement('h4');
+      head.className = 'ft-locked-head';
+      head.textContent = '🔒 內容比對儀尚未解鎖';
+      const text = document.createElement('p');
+      text.className = 'ft-locked-text';
+      text.textContent = '解鎖條件：完成第一個案件並結案。解鎖後即可用比對儀檢查主張與原始文件的用詞重疊。';
+      locked.append(head, text);
+      panel.append(locked);
+      return;
+    }
     const wrap = document.createElement('div');
     wrap.className = 'ft-compare';
 
@@ -346,6 +389,7 @@ export function renderTools(container, caseData, opts = {}) {
       }
 
       const result = compareContent(claim.text, doc.body);
+      if (typeof opts.onCompare === 'function') opts.onCompare(claim.id, doc.id);
       const sharedSet = new Set(result.shared);
 
       const panes = document.createElement('div');
@@ -408,6 +452,16 @@ export function renderTools(container, caseData, opts = {}) {
         }
         body.append(chips);
       }
+
+      // §9.5 邏輯推理能力（數據分析 Lv2）：列出主張用了、但文件完全沒提到的用詞。
+      if (dataLevel >= 2 && Array.isArray(result.claimOnly) && result.claimOnly.length) {
+        const ab = document.createElement('p');
+        ab.className = 'ft-ability ft-ability-data';
+        const shown = result.claimOnly.slice(0, 10).join('、');
+        const extra = result.claimOnly.length > 10 ? `…等共 ${result.claimOnly.length} 個` : '';
+        ab.textContent = `🧩 邏輯推理：主張用了、但這份文件完全沒提到的用詞：${shown}${extra}。值得追問：這些推論從何而來？`;
+        body.append(ab);
+      }
     }
     renderCompareBody();
   }
@@ -423,6 +477,11 @@ export function renderTools(container, caseData, opts = {}) {
  */
 export function openToolsOverlay(ctx = {}) {
   return createOverlay('🧰 鑑識工作臺', (body) => {
-    renderTools(body, ctx.caseData, { onClose: ctx.onClose });
+    renderTools(body, ctx.caseData, {
+      onClose: ctx.onClose,
+      getProfile: typeof ctx.getProfile === 'function' ? ctx.getProfile : null,
+      state: ctx.state || null,
+      onCompare: typeof ctx.onCompare === 'function' ? ctx.onCompare : null,
+    });
   }, ctx);
 }

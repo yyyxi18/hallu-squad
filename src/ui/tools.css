@@ -211,3 +211,19 @@
 .ft-chip-more {
   color: var(--muted, #555e53);
 }
+/* ---- §9.5 能力提示與 §9.2 工具鎖定 ---- */
+.ft-ability {
+  margin: 8px 0 0; padding: 8px 10px; border-radius: 8px;
+  font-size: 0.88rem; line-height: 1.5;
+  border: 1px dashed rgba(120, 150, 90, 0.6);
+  background: rgba(232, 240, 218, 0.7);
+}
+.ft-ability-source { border-color: rgba(90, 130, 170, 0.6); background: rgba(222, 234, 246, 0.7); }
+.ft-ability-data { border-color: rgba(170, 130, 90, 0.6); background: rgba(246, 236, 220, 0.7); }
+.ft-locked {
+  padding: 24px 16px; text-align: center;
+  border: 1px dashed rgba(0, 0, 0, 0.25); border-radius: 10px;
+  background: rgba(0, 0, 0, 0.04);
+}
+.ft-locked-head { margin: 0 0 8px; font-size: 1.05rem; }
+.ft-locked-text { margin: 0; font-size: 0.9rem; opacity: 0.8; line-height: 1.5; }

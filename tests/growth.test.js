@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import {
   STORAGE_KEY, RANKS, rankFor, createEmptyProfile, xpForCaseResult,
   recordCaseResult, loadProfile, saveProfile,
+  SKILLS, SKILL_XP_PER_ACTION, SKILL_LEVEL_THRESHOLDS, SKILL_MAX_LEVEL,
+  skillLevelFor, createEmptySkills, addSkillXp, hasCompletedAnyCase,
 } from '../src/engine/growth.js';
 
 /** 假 storage：只要實作 Web Storage 的 getItem／setItem 即可測 */
@@ -232,4 +234,81 @@ test('saveProfile：storage 不可用或寫入失敗回傳 false、不丟例外'
     setItem: () => { throw new Error('隱私模式'); },
   };
   assert.equal(saveProfile(broken, createEmptyProfile()), false);
+});
+
+/* ---------- §9.5 技能樹 ---------- */
+
+test('SKILLS：三條技能線，各自對應一個能力，id 與技能欄位一致', () => {
+  assert.equal(SKILLS.length, 3);
+  const ids = SKILLS.map((s) => s.id);
+  assert.deepEqual(ids.slice().sort(), ['data', 'interview', 'source']);
+  for (const s of SKILLS) {
+    assert.ok(s.name && s.ability && s.abilityDesc, `${s.id} 應有 name／ability／abilityDesc`);
+  }
+  assert.deepEqual(Object.keys(createEmptySkills()).sort(), ids.slice().sort());
+});
+
+test('skillLevelFor：依門檻換算 0–3 級，非法輸入歸零', () => {
+  assert.equal(skillLevelFor(0), 0);
+  assert.equal(skillLevelFor(29), 0);
+  assert.equal(skillLevelFor(30), 1);
+  assert.equal(skillLevelFor(79), 1);
+  assert.equal(skillLevelFor(80), 2);
+  assert.equal(skillLevelFor(149), 2);
+  assert.equal(skillLevelFor(150), 3);
+  assert.equal(skillLevelFor(9999), 3);
+  assert.equal(skillLevelFor(-5), 0);
+  assert.equal(skillLevelFor(NaN), 0);
+  assert.equal(skillLevelFor('abc'), 0);
+  assert.equal(SKILL_LEVEL_THRESHOLDS[SKILL_MAX_LEVEL], 150);
+});
+
+test('addSkillXp：累加經驗、偵測升級、純函式不改原物件', () => {
+  const start = { ...createEmptyProfile(), skills: { source: 24, data: 0, interview: 0 } };
+  const r1 = addSkillXp(start, 'source', 8); // 24+8=32 → 越過 30 升級
+  assert.equal(r1.gained, 8);
+  assert.equal(r1.levelUp, true);
+  assert.equal(r1.profile.skills.source, 32);
+  assert.equal(start.skills.source, 24, '不得修改傳入物件');
+  const r2 = addSkillXp(r1.profile, 'source', 8); // 32+8=40 未越線
+  assert.equal(r2.levelUp, false);
+  assert.equal(r2.profile.skills.source, 40);
+});
+
+test('addSkillXp：未知技能或非法數額不記帳', () => {
+  const p = createEmptyProfile();
+  const r1 = addSkillXp(p, 'nonexistent', 10);
+  assert.equal(r1.gained, 0);
+  assert.deepEqual(r1.profile.skills, createEmptySkills());
+  const r2 = addSkillXp(p, 'data', -5);
+  assert.equal(r2.gained, 0);
+  assert.equal(r2.profile.skills.data, 0);
+  const r3 = addSkillXp(p, 'data', NaN);
+  assert.equal(r3.gained, 0);
+});
+
+test('hasCompletedAnyCase：無案件 false、有案件 true', () => {
+  assert.equal(hasCompletedAnyCase(createEmptyProfile()), false);
+  assert.equal(hasCompletedAnyCase({ cases: {} }), false);
+  assert.equal(hasCompletedAnyCase({ cases: { case001: { xp: 100 } } }), true);
+  assert.equal(hasCompletedAnyCase(null), false);
+});
+
+test('createEmptyProfile 與 recordCaseResult 保留技能欄位', () => {
+  assert.deepEqual(createEmptyProfile().skills, createEmptySkills());
+  const p = { ...createEmptyProfile(), skills: { source: 40, data: 10, interview: 0 } };
+  const r = recordCaseResult(p, { caseId: 'case001', accuracy: 0.9, decision: 'adopt', now: 1000 });
+  assert.deepEqual(r.profile.skills, { source: 40, data: 10, interview: 0 }, '結案記帳不得遺失技能');
+  const bad = recordCaseResult(p, { caseId: '', accuracy: 0.5, now: 1000 });
+  assert.deepEqual(bad.profile.skills, { source: 40, data: 10, interview: 0 });
+});
+
+test('loadProfile：舊存檔無 skills 時自動補齊；saveProfile 持久化技能並可讀回', () => {
+  const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ xp: 120, rank: 'senior', cases: { case001: { xp: 120 } } }) });
+  const p = loadProfile(st);
+  assert.deepEqual(p.skills, createEmptySkills(), '舊存檔應補齊技能為 0');
+  const st2 = fakeStorage();
+  assert.equal(saveProfile(st2, { xp: 50, cases: {}, skills: { source: 33, data: 5, interview: 2 } }), true);
+  const back = loadProfile(st2);
+  assert.deepEqual(back.skills, { source: 33, data: 5, interview: 2 });
 });
