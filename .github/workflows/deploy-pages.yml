@@ -20,7 +20,7 @@ jobs:
       - name: Package the static game
         run: |
           mkdir site
-          git archive HEAD index.html src | tar -x -C site
+          git archive HEAD index.html first-person.html 幻覺調查局.html src | tar -x -C site
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
