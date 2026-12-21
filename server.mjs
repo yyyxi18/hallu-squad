@@ -1147,7 +1147,7 @@ const server = createServer(async (req, res) => {
   }
 
   const file = path === '/' ? '/index.html' : path;
-  const isAsset = file === '/index.html' || /^\/src\/art\/(?:hub|school|canteen|archive|instructor)\.webp$/.test(file) || /^\/src\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(js|css)$/.test(file);
+  const isAsset = file === '/index.html' || /^\/src\/art\/(?:hub|school|canteen(?:-v2)?|archive|instructor|case002-chef|case002-manager)\.webp$/.test(file) || /^\/src\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(js|css)$/.test(file);
   if (!isAsset || !['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(404).end();
     return;

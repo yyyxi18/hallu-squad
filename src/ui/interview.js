@@ -169,6 +169,7 @@ export function openInterview(ctx) {
       plate.className = 'iv-plate';
       const ava = document.createElement('span');
       ava.className = 'iv-plate-avatar';
+      if (ctx.caseData.id === 'case002') ava.dataset.case002Portrait = member.npcId;
       ava.textContent = member.avatar;
       ava.setAttribute('aria-hidden', 'true');
       const nm = document.createElement('span');

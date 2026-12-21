@@ -12,6 +12,8 @@ function hotspot(id, label, x, y, activate) {
   button.dataset.id = id;
   button.style.setProperty('--x', x + '%');
   button.style.setProperty('--y', y + '%');
+  button.style.setProperty('--dx', x - 50);
+  button.style.setProperty('--dy', y - 50);
   const marker = document.createElement('span');
   marker.className = 'hotspot-marker';
   marker.setAttribute('aria-hidden', 'true');
@@ -34,8 +36,7 @@ const NPC_FALLBACK_POSITIONS = [
 
 /**
  * 案件可自帶 npc.pos（[x%, y%]）指定熱點位置；未指定時用 id 對照表，
- * 再沒有就用備援座標。case002 的陳主廚、周老師用 pos 站在場景圖對應人物的頭部
- * 的位置上（右側男性、中央女性），不再浮在空地。
+ * 再沒有就用備援座標。廚房角色的 pos 以背景圖中的站位為準。
  */
 function npcHotspots(ctx, scene) {
   const npcs = (ctx.caseData && ctx.caseData.npcs) || [];
@@ -58,7 +59,8 @@ export function renderScene(ctx) {
   const image = document.createElement('img');
   image.className = 'scene-art';
   image.alt = '';
-  image.src = 'src/art/' + scene + '.webp';
+  const art = scene === 'canteen' ? 'canteen-v2' : scene;
+  image.src = 'src/art/' + art + '.webp';
   image.draggable = false;
   stage.append(image);
 
@@ -76,7 +78,7 @@ export function renderScene(ctx) {
     // case002 學園中央廚房：與主廚、膳食組教師對話；公布欄貼著廠商的 AI 評估報告。
     stage.append(
       ...npcHotspots(ctx, 'canteen'),
-      hotspot('notice-board', 'AI 評估報告公布欄', 88, 27, ctx.openReport),
+      hotspot('notice-board', 'AI 評估報告公布欄', 80, 33, ctx.openReport),
     );
   } else if (scene === 'school') {
     stage.append(
