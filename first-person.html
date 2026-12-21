@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>幻覺調查局｜第一人稱展示</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<style>
+/* 配色對齊 src/style.css：shell #122527 / paper #f2eee4 / ink #25352f / brass #805421 / brass-light #dcaf72 / green #234e43 */
+:root {
+  --shell: #122527;
+  --shell-deep: #102020;
+  --paper: #f2eee4;
+  --paper-light: #fdfaf2;
+  --paper-dark: #ece5d8;
+  --ink: #25352f;
+  --muted: #555e53;
+  --line: #d8cebc;
+  --brass: #805421;
+  --brass-light: #dcaf72;
+  --green: #234e43;
+  --serif: "Songti TC", "Noto Serif TC", "PMingLiU", serif;
+  --sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: var(--shell-deep); color: var(--paper);
+  font: 15px/1.65 var(--sans);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+#fp-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+
+/* ── 頂部列 ─────────────────────────────── */
+#fp-topbar {
+  position: fixed; z-index: 30; left: 0; right: 0; top: 0;
+  display: flex; align-items: center; gap: 12px;
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  pointer-events: none;
+}
+#fp-topbar .fp-brand {
+  display: flex; align-items: center; gap: 9px;
+  font-weight: 750; letter-spacing: .08em; font-size: 14px;
+  color: var(--paper-light); text-shadow: 0 1px 3px rgba(0,0,0,.6);
+  background: rgba(16, 32, 32, .68); border: 1px solid rgba(220,175,114,.35);
+  border-radius: 4px; padding: 6px 12px; white-space: nowrap;
+}
+#fp-topbar .fp-brand::before {
+  content: ""; width: 10px; height: 10px; background: var(--brass-light);
+  transform: rotate(45deg); flex: 0 0 auto;
+}
+#fp-topbar .fp-hud {
+  display: flex; align-items: center; gap: 5px;
+  font-weight: 750; font-size: 13px; letter-spacing: .05em;
+  color: var(--paper-light); text-shadow: 0 1px 3px rgba(0,0,0,.6);
+  background: rgba(16, 32, 32, .68); border: 1px solid rgba(216,206,188,.3);
+  border-radius: 4px; padding: 6px 12px; white-space: nowrap;
+}
+#fp-topbar .fp-hud #fp-doc-count { color: var(--brass-light); font-variant-numeric: tabular-nums; }
+#fp-topbar .fp-hud #fp-doc-count.done { color: #9fd6b4; }
+#fp-home {
+  pointer-events: auto; margin-left: auto;
+  color: var(--paper-light); text-decoration: none;
+  font-weight: 650; font-size: 13px; white-space: nowrap;
+  padding: 7px 13px; border-radius: 3px;
+  background: rgba(16, 32, 32, .68); border: 1px solid rgba(220,175,114,.45);
+}
+#fp-home:hover { background: rgba(35, 78, 67, .8); }
+
+/* ── 準星與互動提示 ─────────────────────── */
+#fp-crosshair {
+  position: fixed; z-index: 10; left: 50%; top: 50%;
+  width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  border-radius: 50%; background: rgba(253,250,242,.9);
+  box-shadow: 0 0 0 2px rgba(16,32,32,.5); pointer-events: none;
+}
+#fp-prompt {
+  position: fixed; z-index: 10; left: 50%; top: calc(50% + 34px);
+  transform: translateX(-50%);
+  display: none; align-items: center; gap: 8px;
+  background: rgba(16,32,32,.82); color: var(--paper-light);
+  border: 1px solid var(--brass-light); border-radius: 3px;
+  padding: 6px 14px; font-size: 14px; font-weight: 650; white-space: nowrap;
+  pointer-events: none;
+}
+#fp-prompt.on { display: flex; }
+#fp-prompt kbd {
+  font: 700 12px/1 var(--sans); color: var(--shell-deep);
+  background: var(--brass-light); border-radius: 3px; padding: 3px 7px;
+}
+
+/* ── 操作說明 chip ──────────────────────── */
+#fp-help {
+  position: fixed; z-index: 10; left: 14px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 8px);
+  background: rgba(16,32,32,.66); border: 1px solid rgba(216,206,188,.25);
+  border-radius: 4px; color: rgba(242,238,228,.85);
+  font-size: 12px; line-height: 1.7; padding: 8px 12px; pointer-events: none;
+}
+@media (pointer: coarse) { #fp-help { display: none; } }
+
+/* ── 行動裝置按鈕 ───────────────────────── */
+#fp-touch { position: fixed; z-index: 20; inset: auto 0 0 0; display: none; pointer-events: none; }
+@media (pointer: coarse) { #fp-touch { display: block; } }
+.fp-tbtn {
+  pointer-events: auto; position: fixed;
+  width: 64px; height: 64px; border-radius: 50%;
+  border: 2px solid rgba(220,175,114,.7); background: rgba(16,32,32,.6);
+  color: var(--paper-light); font: 800 22px/1 var(--sans);
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+.fp-tbtn:active, .fp-tbtn.held { background: rgba(35,78,67,.85); }
+.fp-tbtn small { font-size: 11px; font-weight: 650; }
+#fp-btn-left  { left: calc(18px + env(safe-area-inset-left));  bottom: calc(88px + env(safe-area-inset-bottom)); }
+#fp-btn-right { left: calc(98px + env(safe-area-inset-left));  bottom: calc(88px + env(safe-area-inset-bottom)); }
+#fp-btn-fwd   { right: calc(104px + env(safe-area-inset-right)); bottom: calc(88px + env(safe-area-inset-bottom)); }
+#fp-btn-act {
+  right: calc(20px + env(safe-area-inset-right)); bottom: calc(88px + env(safe-area-inset-bottom));
+  width: 74px; height: 74px; font-size: 15px; font-weight: 800;
+  background: rgba(128,84,33,.75); border-color: var(--brass-light);
+}
+
+/* ── 調查面板（暖色紙張風，與主遊戲一致） ── */
+#fp-overlay {
+  position: fixed; z-index: 40; inset: 0;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(16,32,32,.55); padding: 16px;
+}
+#fp-overlay.on { display: flex; }
+#fp-panel {
+  width: min(620px, 100%); max-height: min(78vh, 640px);
+  display: flex; flex-direction: column;
+  background: var(--paper);
+  background-image:
+    repeating-linear-gradient(0deg, rgba(128,84,33,.04) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 24% 12%, rgba(255,255,255,.55), transparent 60%);
+  color: var(--ink); border: 1px solid var(--line);
+  border-top: 4px solid var(--brass);
+  border-radius: 4px; box-shadow: 0 18px 50px rgba(0,0,0,.5);
+  font-family: var(--sans);
+}
+#fp-panel header {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 14px 18px 10px; border-bottom: 1px solid var(--line);
+}
+#fp-panel h2 {
+  margin: 0; font: 700 19px/1.3 var(--serif);
+  color: var(--green); letter-spacing: .04em;
+}
+#fp-panel .fp-sub { font-size: 12.5px; color: var(--muted); }
+#fp-close {
+  margin-left: auto; align-self: center;
+  background: transparent; border: 1px solid var(--line); border-radius: 3px;
+  color: var(--ink); font: 650 13px/1 var(--sans); padding: 7px 12px; cursor: pointer;
+}
+#fp-close:hover { background: var(--paper-dark); border-color: #a79d88; }
+#fp-panel-body { overflow-y: auto; padding: 14px 18px 18px; font-size: 14px; touch-action: pan-y; }
+#fp-panel-body p { margin: 0 0 10px; }
+.fp-card {
+  background: var(--paper-light); border: 1px solid var(--line);
+  border-left: 3px solid var(--brass-light); border-radius: 3px;
+  padding: 10px 13px; margin-bottom: 10px;
+}
+.fp-card h3 { margin: 0 0 4px; font: 700 15px/1.4 var(--serif); color: var(--ink); }
+.fp-card .fp-meta { font-size: 12px; color: var(--brass); margin-bottom: 6px; }
+.fp-card .fp-body { white-space: pre-wrap; }
+.fp-card .fp-note { margin-top: 7px; font-size: 12.5px; color: var(--muted); font-style: italic; }
+.fp-claim { margin-bottom: 12px; }
+.fp-claim .fp-ctext { margin-bottom: 5px; }
+.fp-chip {
+  display: inline-block; font-size: 11.5px; font-weight: 700;
+  border-radius: 3px; padding: 2px 8px; margin-right: 6px; vertical-align: 1px;
+  background: var(--accent-soft, #e4ede3); color: var(--green); border: 1px solid var(--line);
+}
+.fp-chip.bad { background: #f3e2df; color: #9b4944; }
+.fp-chip.warn { background: #f2e8d5; color: #8a601f; }
+.fp-chip.good { background: #e4ede3; color: #327458; }
+.fp-explain { font-size: 12.5px; color: var(--muted); }
+.fp-hintline {
+  border-left: 3px solid var(--brass); background: var(--paper-light);
+  padding: 8px 12px; margin: 8px 0; border-radius: 0 3px 3px 0;
+}
+.fp-hintline .fp-tier { font-size: 11.5px; font-weight: 700; color: var(--brass); display: block; margin-bottom: 2px; }
+.fp-locked { color: var(--muted); font-size: 12.5px; opacity: .75; }
+.fp-footer { padding: 0 18px 14px; display: flex; justify-content: flex-end; }
+
+/* ── Boot／CDN 失敗提示 ─────────────────── */
+#fp-boot {
+  position: fixed; z-index: 50; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--shell-deep); padding: 24px; text-align: center;
+}
+#fp-boot.off { display: none; }
+#fp-boot .fp-bootbox { max-width: 360px; color: var(--paper); }
+#fp-boot .fp-spin {
+  width: 34px; height: 34px; margin: 0 auto 16px;
+  border: 4px solid rgba(220,175,114,.25); border-top-color: var(--brass-light);
+  border-radius: 50%; animation: fp-rotate .9s linear infinite;
+}
+@keyframes fp-rotate { to { transform: rotate(360deg); } }
+#fp-boot h1 { font: 700 18px/1.5 var(--serif); margin: 0 0 8px; letter-spacing: .06em; }
+#fp-bootMsg { margin: 0; font-size: 14px; color: rgba(242,238,228,.9); }
+#fp-bootBtns { display: none; gap: 10px; justify-content: center; margin-top: 18px; }
+#fp-boot.bad .fp-spin { display: none; }
+#fp-boot.bad #fp-bootBtns { display: flex; }
+#fp-bootBtns a, #fp-bootBtns button {
+  font: 650 14px/1 var(--sans); cursor: pointer; text-decoration: none;
+  padding: 11px 18px; border-radius: 3px;
+  border: 1px solid var(--brass-light); background: var(--green); color: #fffaf1;
+}
+#fp-bootBtns a.ghost { background: transparent; color: var(--paper); border-color: var(--line); }
+#fp-bootBtns a:hover, #fp-bootBtns button:hover { filter: brightness(1.15); }
+</style>
+</head>
+<body>
+<canvas id="fp-canvas"></canvas>
+
+<div id="fp-topbar">
+  <div class="fp-brand">幻覺調查局｜第一人稱展示</div>
+  <div class="fp-hud" id="fp-hud" title="已查看的文件數量">文件 <span id="fp-doc-count">0／6</span></div>
+  <a id="fp-home" href="./index.html">← 回首頁</a>
+</div>
+
+<div id="fp-crosshair"></div>
+<div id="fp-prompt"><kbd>E</kbd><span id="fp-prompt-text">按 E 調查</span></div>
+
+<div id="fp-help">WASD／方向鍵：移動　｜　拖曳畫面：環視<br>E 或點擊：調查／查看高亮物件　｜　Esc：關閉面板<br>房間各處散落著 6 份文件——自己找。</div>
+
+<div id="fp-touch">
+  <button class="fp-tbtn" id="fp-btn-left" aria-label="左轉">⟲</button>
+  <button class="fp-tbtn" id="fp-btn-right" aria-label="右轉">⟳</button>
+  <button class="fp-tbtn" id="fp-btn-fwd" aria-label="前進">▲</button>
+  <button class="fp-tbtn" id="fp-btn-act">調查</button>
+</div>
+
+<div id="fp-overlay" role="dialog" aria-modal="true">
+  <div id="fp-panel">
+    <header>
+      <h2 id="fp-panel-title"></h2>
+      <span class="fp-sub" id="fp-panel-sub"></span>
+      <button id="fp-close">關閉（Esc）</button>
+    </header>
+    <div id="fp-panel-body"></div>
+    <div class="fp-footer"><button class="fp-close2" id="fp-close2" style="background:var(--green);color:#fffaf1;border:1px solid var(--green);border-radius:3px;padding:8px 16px;font-weight:650;cursor:pointer;">繼續調查</button></div>
+  </div>
+</div>
+
+<div id="fp-boot">
+  <div class="fp-bootbox">
+    <div class="fp-spin" id="fp-spin"></div>
+    <h1>幻覺調查局｜第一人稱展示</h1>
+    <p id="fp-bootMsg">3D 元件載入中，請稍候…</p>
+    <div id="fp-bootBtns">
+      <button id="fp-retry" type="button">重新整理</button>
+      <a class="ghost" href="./index.html">回首頁</a>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+// Boot 管理：CDN 載入失敗或逾時時顯示友善提示，避免白屏。
+const boot = document.getElementById('fp-boot');
+window.__fpReady = false;
+window.__fpBootFail = function (msg) {
+  if (window.__fpReady) return;
+  boot.classList.add('bad');
+  document.getElementById('fp-bootMsg').textContent = msg;
+};
+window.__fpBootOk = function () {
+  window.__fpReady = true;
+  boot.classList.add('off');
+};
+document.getElementById('fp-retry').addEventListener('click', () => location.reload());
+
+// 15 秒 watchdog：CDN 遲鈍或離線時主動顯示提示。
+setTimeout(() => {
+  if (!window.__fpReady) window.__fpBootFail('3D 元件載入失敗，請確認網路後重新整理');
+}, 15000);
+
+import('./src/fp/main.js').catch((err) => {
+  console.error('[fp] 模組載入失敗：', err);
+  window.__fpBootFail('3D 元件載入失敗，請確認網路後重新整理');
+});
+</script>
+</body>
+</html>
