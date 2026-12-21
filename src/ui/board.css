@@ -1,0 +1,48 @@
+/* src/ui/board.css — 證據板拖曳連線（Phase A2）
+   注意：主程式入口需自行加入
+   <link rel="stylesheet" href="src/ui/board.css">
+   （本輪由主代理處理，board.js 不自動載入樣式。） */
+
+/* 觸控裝置保留垂直捲動，水平拖曳交給遊戲處理 */
+.board-card {
+  touch-action: pan-y;
+  cursor: grab;
+}
+.board-card:active { cursor: grabbing; }
+
+/* 拖曳中的來源卡片：半透明＋反白選取關掉 */
+.board-card.dragging {
+  opacity: 0.45;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 有效的放置目標：綠色實線框 */
+.board-card.drop-target {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--accent-soft);
+}
+
+/* 無效目標（同一張卡或已有相同連線）：紅色虛線框 */
+.board-card.drop-invalid {
+  outline: 3px dashed var(--bad);
+  outline-offset: 2px;
+}
+
+/* 跟手的幽靈元素（拖曳時掛在 body 上） */
+.board-drag-ghost {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+  transform: translate(-50%, -130%);
+  padding: 6px 10px;
+  border: 1.5px dashed var(--green);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}

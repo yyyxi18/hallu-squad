@@ -27,11 +27,12 @@ export const CASE_REGISTRY = [
     description: '查證廠商 AI 報告「學習成績提升 40%」的主張。',
   },
   {
-    id: 'case002',
+    // 原 case002，依《遊戲內容場景配置.md》§7 編號安排改為 case006；case002–case005 保留給主線案件。
+    id: 'case006',
     version: 1,
     title: '被美化營養午餐報告',
-    path: 'src/data/cases/case002.js',
-    exportName: 'case002',
+    path: 'src/data/cases/case006.js',
+    exportName: 'case006',
     description: '查證廠商 AI 報告「營養均衡提升 35%」的主張。',
   },
 ];

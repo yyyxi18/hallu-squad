@@ -8,6 +8,13 @@ import { saveKeyFor } from './case-registry.js';
 /** 舊存檔鍵（單案件版時期）；僅供遷移使用，新存檔一律用 saveKeyFor */
 export const LEGACY_SAVE_KEY = 'hallucination-investigation-v1';
 
+/**
+ * 案件重新編號對照：新案件 id → 可能的舊案件 id（依序嘗試，取第一個存在的舊鍵）。
+ * case006（被美化營養午餐報告）原為 case002；曾短暫改為 case007（未提交、未部署），
+ * 兩個舊鍵都遷移，避免任何時期的存檔遺失。
+ */
+export const RENUMBERED_CASE_IDS = { case006: ['case002', 'case007'] };
+
 /** 目前作用中的存檔鍵（由 setActiveSaveKey 設定；未設定案件時為 null） */
 let activeSaveKey = null;
 
@@ -37,6 +44,37 @@ export function migrateLegacySave(storage, targetKey) {
 }
 
 /**
+ * 純函式遷移：案件重新編號時，把舊案件鍵的存檔搬到新案件鍵。
+ * 目標鍵已有內容時不覆蓋（只清舊鍵）；舊案件一律為 v1；
+ * 對照表可列多個舊 id（依序取第一個存在的舊鍵）。
+ * @param {{getItem:Function,setItem:Function,removeItem:Function}} storage
+ * @param {string} caseId 新案件 id
+ * @param {number} version 新案件版本
+ * @returns {boolean} 是否動到舊鍵
+ */
+export function migrateRenamedSave(storage, caseId, version) {
+  try {
+    const oldIds = RENUMBERED_CASE_IDS[caseId];
+    if (!Array.isArray(oldIds) || !oldIds.length) return false;
+    const targetKey = saveKeyFor(caseId, version);
+    const existing = storage.getItem(targetKey);
+    for (const oldId of oldIds) {
+      const oldKey = saveKeyFor(oldId, 1);
+      const old = storage.getItem(oldKey);
+      if (old === null || old === undefined) continue;
+      if (existing === null || existing === undefined) {
+        storage.setItem(targetKey, old);
+      }
+      storage.removeItem(oldKey);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 設定目前案件的存檔鍵（案件 id＋版本），並執行舊鍵遷移。
  * @param {string} caseId 案件 id
  * @param {number} version 案件版本（註冊表條目的 version）
@@ -46,6 +84,7 @@ export function setActiveSaveKey(caseId, version) {
   activeSaveKey = saveKeyFor(caseId, version);
   try {
     migrateLegacySave(localStorage, activeSaveKey);
+    migrateRenamedSave(localStorage, caseId, version);
   } catch {
     /* 無 localStorage 的環境（例如 Node 測試）跳過遷移 */
   }

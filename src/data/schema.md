@@ -12,7 +12,7 @@ export const case001 = {
 
   // 可選：案件自帶場景清單與名稱。未定義時用全域 SCENES（hub/school/archive）。
   // 每個 key 對應場景圖 src/art/<key>.webp；document.location 與 npc.scene 可使用這些 key。
-  // case002 example：
+  // case006 example：
   // scenes: { hub: "幻覺調查局", canteen: "學園中央廚房", archive: "中央資料庫" },
 
   // AI 評估報告的主張，每條都要能被標記

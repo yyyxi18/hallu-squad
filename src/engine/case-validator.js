@@ -73,7 +73,7 @@ function bigrams(text) {
 export function validateCase(caseData, options = {}) {
   const errors = [];
   const warnings = [];
-  // 案件可自帶 scenes（如 case002 的學園中央廚房）；合法場景＝基础场景＋案件自帶場景。
+  // 案件可自帶 scenes（如 case006 的學園中央廚房）；合法場景＝基础场景＋案件自帶場景。
   const validScenes = new Set([...LOCATIONS, ...Object.keys(caseData?.scenes || {})]);
   const validSceneList = [...validScenes];
   const err = (layer, code, path, message) => errors.push({ layer, code, path, message });

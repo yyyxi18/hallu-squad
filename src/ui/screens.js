@@ -290,6 +290,17 @@ export function renderResults(ctx) {
     <p class="score-big">總分 <b>${result.total}</b> / ${result.max}
       <small>（主張準確率 ${Math.round(result.accuracy * 100)}%）</small></p>`;
 
+  // 成長系統：本次結案的經驗值與晉升提示（重複結案時 main.js 不填入提示）。
+  if (ctx.growthNotification) {
+    const g = ctx.growthNotification;
+    const banner = document.createElement('p');
+    banner.className = 'growth-banner';
+    banner.textContent = g.rankUp
+      ? `🎉 晉升！目前階級：${g.rankName}｜本次結案 +${g.xpGained} 點經驗值`
+      : `📈 本次結案 +${g.xpGained} 點經驗值`;
+    card.append(banner);
+  }
+
   const table = document.createElement('table');
   table.className = 'score-table';
   table.innerHTML = `<thead><tr><th>項目</th><th>你的判斷</th><th>正解</th><th>得分</th></tr></thead>`;

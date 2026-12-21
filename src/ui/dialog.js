@@ -51,7 +51,7 @@ export function openDialogue(ctx, npc) {
     if (npc.id === 'instructor') {
       ava.classList.add('instructor-avatar');
     } else {
-      if (caseData.id === 'case002') ava.dataset.case002Portrait = npc.id;
+      if (caseData.id === 'case006') ava.dataset.case006Portrait = npc.id;
       ava.textContent = avatarFor(npc);
     }
     ava.setAttribute('aria-hidden', 'true');

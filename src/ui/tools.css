@@ -1,0 +1,213 @@
+/* src/ui/tools.css — Phase A3 鑑識工具（來源追蹤器、內容比對儀）樣式。
+   class 前綴 ft-，由主代理在 index.html 以 <link> 引入；
+   顏色沿用 src/style.css 的 :root 變數，並附 fallback 讓本檔可獨立使用。 */
+
+.ft-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font: 15px/1.65 var(--sans, "PingFang TC", "Noto Sans TC", system-ui, sans-serif);
+  color: var(--ink, #25352f);
+}
+
+.ft-disclaimer {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line, #d8cebc);
+  border-radius: 8px;
+  background: var(--paper-light, #fdfaf2);
+  color: var(--muted, #555e53);
+  font-size: 13px;
+}
+
+/* ---- 分頁列 ---- */
+.ft-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--line, #d8cebc);
+  padding-bottom: 8px;
+}
+
+.ft-tab {
+  appearance: none;
+  border: 1px solid var(--line, #d8cebc);
+  border-radius: 8px 8px 0 0;
+  background: var(--paper-dark, #ece5d8);
+  color: var(--muted, #555e53);
+  padding: 7px 16px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ft-tab:hover { background: #eae8dc; }
+
+.ft-tab-active {
+  background: var(--paper-light, #fdfaf2);
+  color: var(--ink, #25352f);
+  border-bottom-color: var(--paper-light, #fdfaf2);
+  font-weight: 600;
+}
+
+/* ---- 選擇列 ---- */
+.ft-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ft-bar-label {
+  font-size: 13px;
+  color: var(--muted, #555e53);
+  white-space: nowrap;
+}
+
+.ft-select {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line, #d8cebc);
+  border-radius: 8px;
+  background: var(--paper-light, #fdfaf2);
+  color: var(--ink, #25352f);
+  font-size: 14px;
+}
+
+/* ---- 來源追蹤器 ---- */
+.ft-claim-text {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--brass, #805421);
+  background: var(--paper-light, #fdfaf2);
+  border-radius: 0 8px 8px 0;
+}
+
+.ft-hint-note {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted, #555e53);
+}
+
+.ft-empty {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft, #e4ede3);
+  color: var(--muted, #555e53);
+  font-size: 14px;
+}
+
+.ft-group { margin: 10px 0; }
+
+.ft-group-head {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--brass, #805421);
+}
+
+.ft-finding-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ft-finding {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #d8cebc);
+  border-radius: 8px;
+  background: var(--paper-light, #fdfaf2);
+}
+
+.ft-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--amber, #8a601f);
+  color: #fff8ea;
+  font-size: 12px;
+}
+
+.ft-finding-msg { flex: 1 1 auto; }
+
+.ft-finding-ref {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted, #555e53);
+  white-space: nowrap;
+}
+
+/* ---- 內容比對儀：左右並排 ---- */
+.ft-panes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+@media (max-width: 700px) {
+  .ft-panes { grid-template-columns: 1fr; }
+}
+
+.ft-pane {
+  border: 1px solid var(--line, #d8cebc);
+  border-radius: 8px;
+  background: var(--paper-light, #fdfaf2);
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.ft-pane-head {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--green, #234e43);
+}
+
+.ft-doc-meta {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted, #555e53);
+}
+
+.ft-pane-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+}
+
+/* 共享受詞高亮（僅標示重疊，不代表對錯）。 */
+.ft-shared {
+  background: #f5d97a;
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.ft-summary {
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.ft-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ft-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #d8cebc);
+  background: var(--paper-dark, #ece5d8);
+  font-size: 13px;
+}
+
+.ft-chip-more {
+  color: var(--muted, #555e53);
+}

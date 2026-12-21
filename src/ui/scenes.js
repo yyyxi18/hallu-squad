@@ -73,9 +73,10 @@ export function renderScene(ctx) {
       ...npcHotspots(ctx, 'hub'),
       hotspot('roundtable', castSize === 4 ? '四人圓桌訪談' : '圓桌訪談', 58, 28, ctx.openInterview),
       hotspot('report-lab', 'AI 報告模擬 Lab', 18, 30, ctx.openReportLab),
+      hotspot('forensic-tools', '鑑識工作臺', 64, 58, ctx.openTools),
     );
   } else if (scene === 'canteen') {
-    // case002 學園中央廚房：與主廚、膳食組教師對話；公布欄貼著廠商的 AI 評估報告。
+    // case006 學園中央廚房：與主廚、膳食組教師對話；公布欄貼著廠商的 AI 評估報告。
     stage.append(
       ...npcHotspots(ctx, 'canteen'),
       hotspot('notice-board', 'AI 評估報告公布欄', 80, 33, ctx.openReport),

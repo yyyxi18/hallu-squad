@@ -327,6 +327,7 @@ button, select { -webkit-tap-highlight-color: transparent; }
 .client-row small, .npc-head small, .task-hint { color: var(--muted); }
 .brief-text, .ending-text { background: var(--paper); border-left: 3px solid #be8e55; padding: 13px 17px; }
 .brief-question { color: var(--green); font-weight: 750; }
+.growth-banner { margin: 12px 0 0; padding: 9px 13px; border: 1px solid var(--good); border-radius: 8px; background: #32745814; color: var(--green); font-weight: 700; }
 .npc-avatar {
   background: var(--paper-dark);
   border: 1px solid var(--line);
@@ -518,9 +519,9 @@ input[type="checkbox"] { accent-color: var(--green); }
   text-align: center;
 }
 .iv-plate-avatar { font-size: 24px; line-height: 1.2; }
-[data-case002-portrait="chef"] { --portrait: url('./art/case002-chef.webp'); }
-[data-case002-portrait="manager"] { --portrait: url('./art/case002-manager.webp'); }
-:is(.npc-avatar, .iv-plate-avatar):is([data-case002-portrait="chef"], [data-case002-portrait="manager"]) {
+[data-case006-portrait="chef"] { --portrait: url('./art/case006-chef.webp'); }
+[data-case006-portrait="manager"] { --portrait: url('./art/case006-manager.webp'); }
+:is(.npc-avatar, .iv-plate-avatar):is([data-case006-portrait="chef"], [data-case006-portrait="manager"]) {
   width: 64px;
   height: 64px;
   flex: 0 0 auto;

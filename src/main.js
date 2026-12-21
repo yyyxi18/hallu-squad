@@ -8,13 +8,17 @@ import {
   createInitialState, loadState, saveState, clearSave, hasSave, setActiveSaveKey, SCENES,
 } from './engine/state.js';
 import { listCases, latestCaseEntry, browserImportSpecifier } from './engine/case-registry.js';
+import { computeScore } from './engine/scoring.js';
+import { loadProfile, saveProfile, recordCaseResult, rankFor } from './engine/growth.js';
 import { renderScene } from './ui/scenes.js';
+import { renderProfile } from './ui/profile.js';
 import { renderDossier } from './ui/dossier.js';
 import { renderBoard } from './ui/board.js';
 import { openReport } from './ui/panel.js';
 import { openDialogue } from './ui/dialog.js';
 import { openInterview } from './ui/interview.js';
 import { openReportLab } from './ui/report-gen.js';
+import { openToolsOverlay } from './ui/tools.js';
 import {
   renderTitle, renderBriefing, renderFollowUp,
   renderDecision, renderResults, renderEnding,
@@ -27,6 +31,8 @@ let caseEntry = null;
 let caseData = null;
 /** 案件載入失敗的提示文字（標題畫面顯示） */
 let caseLoadError = '';
+/** 本案件是否已記錄結案成長（防止 results 重繪時重複記帳） */
+let completionRecorded = false;
 let state = createInitialState();
 
 /** 用註冊表的瀏覽器 specifier dynamic import 案件模組 */
@@ -78,6 +84,11 @@ async function initCase(caseId) {
   // 存檔依案件與版本區分；進入案件時執行舊鍵遷移（case001 舊玩家進度不遺失）。
   setActiveSaveKey(entry.id, entry.version);
   state = loadState() || createInitialState();
+  // ctx.state 是建立 ctx 時以值擷取的；initCase 換了狀態物件後必須同步，
+  // 否則 UI 模組（證據板、檔案面板等）會讀到舊的初始狀態（既有 bug：
+  // 有存檔時「繼續調查」的板面與決策按鈕全是空的）。
+  ctx.state = state;
+  completionRecorded = false; // 新案件重新允許記帳（growth.js 另有重複結案守衛）
   return true;
 }
 
@@ -111,6 +122,10 @@ const ctx = {
   openInterview: () => openInterview(ctx),
   openReportLab: () => openReportLab(ctx),
   openTerminal: () => openTerminalPanel(),
+  openProfile: () => openProfilePanel(),
+  openTools: () => openToolsOverlay(ctx),
+  /** 結算畫面的成長提示（main.js 記錄後填入；null 表示不顯示） */
+  growthNotification: null,
   shelfFlavor: () => shelfFlavor(),
   continueGame: () => render(),
   selectCase,
@@ -123,6 +138,7 @@ const ctx = {
   newGame: () => {
     clearSave();
     dossierTab = 'investigation';
+    completionRecorded = false;
     state = createInitialState();
     state.phase = 'briefing';
     state.started = true;
@@ -164,6 +180,56 @@ function openTerminalPanel() {
     if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
   });
   app.append(overlay);
+}
+
+/** 調查員檔案面板：階級、經驗值與案件圖鑑（跨案件共用一份 profile）。 */
+function openProfilePanel() {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  const section = document.createElement('section');
+  section.className = 'panel profile-panel';
+  section.setAttribute('role', 'dialog');
+  section.setAttribute('aria-label', '調查員檔案');
+  const head = document.createElement('header');
+  head.className = 'panel-head';
+  const h2 = document.createElement('h2');
+  h2.textContent = '🪪 調查員檔案';
+  const close = () => overlay.remove();
+  const btn = document.createElement('button');
+  btn.className = 'btn ghost panel-close';
+  btn.textContent = '✕ 關閉';
+  btn.addEventListener('click', close);
+  head.append(h2, btn);
+  const body = document.createElement('div');
+  body.className = 'panel-body';
+  renderProfile(body, loadProfile(localStorage), listCases());
+  section.append(head, body);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+  document.addEventListener('keydown', function onKey(e) {
+    if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
+  });
+  overlay.append(section);
+  app.append(overlay);
+}
+
+/**
+ * 進入結算時記錄一次成長（經驗值、階級、案件圖鑑）。
+ * 重複進入 results（重繪、重新整理、回標題再回來）時，由 completionRecorded
+ * 與 growth.js 的重複結案守衛雙重擋下，不會重複給經驗。
+ */
+function maybeRecordCompletion() {
+  if (completionRecorded || !caseData || state.phase !== 'results') return;
+  completionRecorded = true;
+  const result = computeScore(caseData, state);
+  const { profile, xpGained, rankUp } = recordCaseResult(loadProfile(localStorage), {
+    caseId: caseData.id,
+    accuracy: result.accuracy,
+    decision: state.decision,
+  });
+  saveProfile(localStorage, profile);
+  ctx.growthNotification = (xpGained > 0 || rankUp)
+    ? { xpGained, rankUp, rankName: rankFor(profile.xp).name }
+    : null;
 }
 
 function shelfFlavor() {
@@ -216,10 +282,15 @@ function renderMasthead() {
   restart.addEventListener('click', () => {
     if (confirm('確定要重新開始？目前的調查進度會清除。')) ctx.newGame();
   });
-  // 兩顆按鈕包在一格，避免 grid 第四個子元素掉到第二行（頂列跑版根因）。
+  // 按鈕包在一格，避免 grid 子元素掉到第二行（頂列跑版根因）。
+  const profileBtn = document.createElement('button');
+  profileBtn.type = 'button';
+  profileBtn.className = 'btn small ghost restart-btn';
+  profileBtn.textContent = '調查員檔案';
+  profileBtn.addEventListener('click', () => ctx.openProfile());
   const actions = document.createElement('div');
   actions.className = 'masthead-actions';
-  actions.append(pickCase, restart);
+  actions.append(profileBtn, pickCase, restart);
   header.append(title, caseId, actions);
   return header;
 }
@@ -276,6 +347,7 @@ function render() {
     return;
   }
   if (state.phase === 'results') {
+    maybeRecordCompletion();
     app.append(renderResults(ctx));
     return;
   }

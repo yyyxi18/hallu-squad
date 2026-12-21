@@ -42,10 +42,10 @@ test('nodeCaseUrl：指向存在的案件檔，且可 import 出案件物件', a
 });
 
 test('saveKeyFor／parseSaveKey：案件與版本區分、往返一致', () => {
-  const key = saveKeyFor('case002', 2);
-  assert.equal(key, 'hallucination-investigation-v1:case002@v2');
-  assert.deepEqual(parseSaveKey(key), { id: 'case002', version: 2 });
-  assert.notEqual(saveKeyFor('case001', 1), saveKeyFor('case002', 1));
+  const key = saveKeyFor('case006', 2);
+  assert.equal(key, 'hallucination-investigation-v1:case006@v2');
+  assert.deepEqual(parseSaveKey(key), { id: 'case006', version: 2 });
+  assert.notEqual(saveKeyFor('case001', 1), saveKeyFor('case006', 1));
   assert.notEqual(saveKeyFor('case001', 1), saveKeyFor('case001', 2));
   assert.equal(parseSaveKey('hallucination-investigation-v1'), null);
   assert.equal(parseSaveKey(123), null);
