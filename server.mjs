@@ -35,6 +35,12 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+// 模型呼叫失敗的診斷記錄（只記錄錯誤訊息，不含金鑰與請求內容）。
+function logModelIssue(where, error) {
+  const msg = error && error.message ? error.message : String(error);
+  console.error(`[model] ${where} 呼叫失敗：${msg}`);
+}
+
 async function instructorHint(req, res) {
   if (!endpoint) {
     res.writeHead(204).end();
@@ -91,12 +97,13 @@ async function instructorHint(req, res) {
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw new Error('模型服務回應失敗');
+    if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
     const data = await response.json();
     const hint = data?.choices?.[0]?.message?.content;
     if (typeof hint !== 'string' || !hint.trim()) throw new Error('模型未提供提示');
     sendJson(res, 200, { hint: hint.trim() });
-  } catch {
+  } catch (error) {
+    logModelIssue('instructor-hint', error);
     sendJson(res, 502, { error: '模型服務暫時無法提供提示' });
   }
 }
@@ -140,7 +147,7 @@ async function callInterviewModel(character, question, priorReplies) {
     redirect: 'error',
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new Error('模型服務回應失敗');
+  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
   const data = await response.json();
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供回覆');
@@ -200,7 +207,8 @@ async function interviewRound(req, res) {
     if (endpoint && !forcedFallbackNpcs.has(npcId)) {
       try {
         text = await callInterviewModel(character, question, replies);
-      } catch {
+      } catch (error) {
+        logModelIssue('interview-round:' + npcId, error);
         text = null;
       }
     }
@@ -264,7 +272,7 @@ async function callQuestionModel(claims, docs) {
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error('模型服務回應失敗');
+  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
   const data = await response.json();
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供問題');
@@ -334,7 +342,8 @@ async function interviewQuestions(req, res) {
     try {
       questions = await callQuestionModel(claims, docs);
       source = 'model';
-    } catch {
+    } catch (error) {
+      logModelIssue('interview-questions', error);
       note = '模型呼叫失敗，改用本地模板問題。';
     }
   }
@@ -388,7 +397,7 @@ async function callReportModel(topic, claims, docs) {
     redirect: 'error',
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new Error('模型服務回應失敗');
+  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
   const data = await response.json();
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供報告');
@@ -449,7 +458,8 @@ async function reportGenerate(req, res) {
     try {
       report = await callReportModel(topic, claims, docs);
       source = 'model';
-    } catch {
+    } catch (error) {
+      logModelIssue('report-generate', error);
       note = '模型呼叫失敗，改用本地模板報告。';
     }
   }
