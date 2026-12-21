@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,8 @@ import { VERDICTS } from './src/engine/state.js';
 import { case001 } from './src/data/case001.js';
 import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions } from './src/data/interview.js';
 import { REPORT_PERSONA, buildTemplateReport } from './src/data/report.js';
+import { CASE_DRAFT_PERSONA, buildCaseTemplate, assembleCaseDraft } from './src/data/case-template.js';
+import { validateCase } from './src/engine/case-validator.js';
 
 try {
   loadEnvFile(fileURLToPath(new URL('.env', import.meta.url)));
@@ -46,10 +49,10 @@ function logModelIssue(where, error) {
 // 因此空內容時以相同參數自動重試一次。
 const MODEL_REQUEST_TIMEOUT_MS = 20000;
 
-async function chatCompletion(messages, { maxTokens, temperature = 0.7 }) {
+async function chatCompletion(messages, { maxTokens, temperature = 0.7, timeoutMs = MODEL_REQUEST_TIMEOUT_MS }) {
   if (!endpoint) throw new Error('模型服務未設定');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MODEL_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const response = await fetch(endpoint + '/chat/completions', {
@@ -446,6 +449,129 @@ async function reportGenerate(req, res) {
   sendJson(res, 200, { report, source, ...(note ? { note } : {}) });
 }
 
+// ===== 案件草稿生成（教師審閱機制 R1）=====
+// 無狀態端點：只回傳草稿 JSON，不寫檔、不進遊戲載入路徑。
+// 模型路徑：產生結構完整的草稿（逐項標記 status: "draft"，verdict 等僅為建議，
+// 需教師在審閱面板明確選定才算核准）；模型失敗或未設定：只回骨架模板（【待教師填寫】佔位），
+// 不生成「看似有據」的內容。scoring 權重一律採模板預設值，模型不得更動。
+const CASE_DRAFT_MAX_TOPIC = 200;
+
+function buildCaseDraftPrompt(topic) {
+  return [
+    '教師給的主題：' + topic,
+    '',
+    '請產生《幻覺調查局》的虛構案件草稿，輸出單一 JSON 物件，欄位如下：',
+    '- title：案件標題（20 字以內）',
+    '- client：{name, role, brief（60–120 字，委託人簡述）, question（委託人面臨的決策問題）}',
+    '- claims：6–8 條（請給 6 條，輸出較穩定），每條 {text（報告中的一句主張，40 字以內）, verdict（六種之一：fabricated_source、unsupported、outdated、leap、cherry_pick、supported；這是建議值，教師會審閱）, explanation（為何是這個標記，50 字以內）, relatedEvidence（相關文件編號陣列，如 ["d2"]）, followUp: {q（20 字以內）, options: 2 個，每個 {text（30 字以內）, correct（boolean，恰好一個 true，建議值）, feedback（40 字以內）}}}。六種標記的正式名稱：虛構來源（fabricated_source）、來源不支持主張（unsupported）、資料過期（outdated）、推論跳躍（leap）、片面選證（cherry_pick）、有足夠支持（supported）。',
+    '- documents：4–6 份（請給 4 份），依序編號 d1、d2…，每份 {title, source, date（YYYY-MM 格式）, location（hub、school、archive 之一）, body（40–120 字內文）, note（可選，30 字以內）}。至少有一份文件不被任何主張引用但由 NPC 對話提供（givesDocument）。',
+    '- npcs：4–6 位（請給 4 位），每位 {name, role, scene（hub、school、archive 之一）, greeting（40 字以內）, dialogues: 2–3 則，每則 {prompt（25 字以內）, reply（80 字以內）, givesDocument（可選，文件編號）, givesClue（可選，30 字以內）}}',
+    '- hints：3 則字串提示（各 30 字以內）',
+    '- ending：{adopt: {text（80 字以內）}, conditional: {text}, hold: {text}, ideal: {decision（adopt、conditional、hold 之一）, minAccuracy（0.6–0.8 之間）}}',
+    '',
+    '長度控制：整份 JSON 請控制在 6000 字元以內，內容精簡但結構完整，不要寫到一半中斷。',
+    '規則：所有機構、人名、文獻必為虛構；不得引用或抄寫任何既有案件；一律用繁體中文；不要輸出 scoring（由程式固定）；只輸出 JSON 物件，不要其他文字。',
+  ].join('\n');
+}
+
+function parseCaseDraftJson(text) {
+  // 容忍模型包 code fence 或前後說明文字：先剝掉 fence，再取第一個 { 到最後一個 } 解析。
+  let body = text.trim();
+  const fenced = body.match(/^```[^\n]*\n([\s\S]*?)\s*```$/);
+  if (fenced) body = fenced[1].trim();
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start === -1 || end <= start) throw new Error('模型輸出無法解析為物件');
+  const jsonStr = body.slice(start, end + 1);
+  try {
+    const parsed = JSON.parse(jsonStr);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('模型輸出不是物件');
+    return parsed;
+  } catch {
+    // 再試一次：去除陣列／物件結尾的多餘逗號（模型最常見的 JSON 瑕疵）
+    try {
+      const repaired = JSON.parse(jsonStr.replace(/,\s*([}\]])/g, '$1'));
+      if (repaired && typeof repaired === 'object' && !Array.isArray(repaired)) return repaired;
+    } catch { /* 修復也失敗，留檔診斷 */ }
+    // 診斷用：留下原始輸出供檢查（tmp/ 不進倉庫；內容為模型生成的案件文字，無金鑰）
+    try {
+      writeFileSync(fileURLToPath(new URL('tmp/case-draft-last-raw.txt', import.meta.url)), text);
+    } catch { /* 留檔失敗不影響主流程 */ }
+    // 截斷偵測：輸出未以 } 或 fence 收尾 → 模型寫到一半 token 用盡。
+    // 半截草稿會誤導審閱，不嘗試補全，降為骨架模板比較誠實。
+    throw new Error(/}\s*```?$/.test(text.trim())
+      ? '模型輸出 JSON 解析失敗（已嘗試尾逗號修復），已留檔 tmp/case-draft-last-raw.txt'
+      : '模型輸出被截斷（未以 } 結束），已留檔 tmp/case-draft-last-raw.txt');
+  }
+}
+
+async function caseDraftGenerate(req, res) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    sendJson(res, 415, { error: '請使用 JSON 格式' });
+    return;
+  }
+
+  let payload;
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 16384) {
+        sendJson(res, 413, { error: '請求過大' });
+        return;
+      }
+    }
+    payload = JSON.parse(body);
+  } catch {
+    sendJson(res, 400, { error: '無法讀取請求' });
+    return;
+  }
+
+  const topic = typeof payload?.topic === 'string' ? payload.topic.trim() : '';
+  if (!topic || topic.length > CASE_DRAFT_MAX_TOPIC) {
+    sendJson(res, 400, { error: `topic 必填，且不得超過 ${CASE_DRAFT_MAX_TOPIC} 字` });
+    return;
+  }
+
+  // 草稿產出時間較長（整案 JSON），逾時放寬到 150 秒；失敗一律降為骨架模板，不報 5xx。
+  // 實測（2026-12-22）：推理型模型會把 token 用在內部推理；8000 tokens／60 秒不夠，
+  // 12000 tokens 仍會把整案 JSON 寫到一半被截斷；故提高到 16000 tokens／150 秒，
+  // 並在提示詞中要求精簡（整份 6000 字元內）。
+  let draft = null;
+  let source = 'fallback';
+  let note = '';
+  if (endpoint) {
+    try {
+      const text = await chatCompletion(
+        [
+          { role: 'system', content: CASE_DRAFT_PERSONA },
+          { role: 'user', content: buildCaseDraftPrompt(topic) },
+        ],
+        { maxTokens: 16000, temperature: 0.8, timeoutMs: 150000 }
+      );
+      draft = assembleCaseDraft(parseCaseDraftJson(text), topic);
+      source = 'model';
+    } catch (error) {
+      logModelIssue('case-draft-generate', error);
+      note = '模型呼叫失敗，改回骨架模板（未生成任何內容）。';
+    }
+  }
+  if (!draft) {
+    draft = buildCaseTemplate();
+    draft.topic = topic;
+    if (!note) note = '未設定模型服務，回傳骨架模板（【待教師填寫】佔位，未生成內容）。';
+  }
+
+  const response = { draft, source, ...(note ? { note } : {}) };
+  // 模型路徑附帶 R0 驗證器預檢結果，讓審閱面板直接看到草稿還缺什麼；
+  // 骨架模板不附（佔位本來就會報結構錯誤，沒有參考價值）。
+  if (source === 'model') {
+    const report = validateCase(draft, { baselineClaims: case001.claims.map((c) => c.text) });
+    response.validation = { ok: report.ok, errors: report.errors, warnings: report.warnings };
+  }
+  sendJson(res, 200, response);
+}
+
 const server = createServer(async (req, res) => {
   if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host)) {
     res.writeHead(403).end();
@@ -466,6 +592,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/report-generate' && req.method === 'POST') {
     await reportGenerate(req, res);
+    return;
+  }
+  if (path === '/api/case-draft-generate' && req.method === 'POST') {
+    await caseDraftGenerate(req, res);
     return;
   }
 
