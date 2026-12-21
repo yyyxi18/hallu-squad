@@ -3,6 +3,7 @@
 
 import { DECISIONS, VERDICTS } from '../engine/state.js';
 import { computeScore } from '../engine/scoring.js';
+import { buildFeedback } from '../engine/feedback.js';
 
 function screenShell(className) {
   const div = document.createElement('div');
@@ -254,6 +255,38 @@ export function renderResults(ctx) {
   }
   table.append(tb);
   card.append(table);
+
+  // 個人化結案回饋：由既有計分結果組合文字（固定規則，不呼叫模型）
+  const feedback = buildFeedback(ctx.caseData, ctx.state, result);
+  const fbCard = document.createElement('section');
+  fbCard.className = 'feedback-card';
+  fbCard.setAttribute('aria-label', '個人化結案回饋');
+  const fbHead = document.createElement('h3');
+  fbHead.textContent = '🔍 個人化結案回饋';
+  const fbSummary = document.createElement('p');
+  fbSummary.className = 'fb-summary';
+  fbSummary.textContent = feedback.summary;
+  fbCard.append(fbHead, fbSummary);
+  for (const section of feedback.sections) {
+    const box = document.createElement('div');
+    box.className = 'fb-section';
+    const st = document.createElement('strong');
+    st.textContent = section.title;
+    const ul = document.createElement('ul');
+    for (const item of section.items) {
+      const li = document.createElement('li');
+      li.className = `fb-${item.tone}`;
+      li.textContent = item.text;
+      ul.append(li);
+    }
+    box.append(st, ul);
+    fbCard.append(box);
+  }
+  const fbNote = document.createElement('p');
+  fbNote.className = 'fb-note';
+  fbNote.textContent = feedback.note;
+  fbCard.append(fbNote);
+  card.append(fbCard);
 
   const toEnding = document.createElement('button');
   toEnding.className = 'btn primary big';
