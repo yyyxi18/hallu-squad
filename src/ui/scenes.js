@@ -37,6 +37,7 @@ export function renderScene(ctx) {
       hotspot('evidence-board', '證據板', 76, 37, ctx.gotoBoard),
       hotspot('instructor', '鑑識教官', 32, 51, () => ctx.talkTo('instructor')),
       hotspot('roundtable', '四人圓桌訪談', 58, 28, ctx.openInterview),
+      hotspot('report-lab', 'AI 報告模擬 Lab', 18, 30, ctx.openReportLab),
     );
   } else if (scene === 'school') {
     stage.append(

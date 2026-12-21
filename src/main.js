@@ -11,6 +11,7 @@ import { renderBoard } from './ui/board.js';
 import { openReport } from './ui/panel.js';
 import { openDialogue } from './ui/dialog.js';
 import { openInterview } from './ui/interview.js';
+import { openReportLab } from './ui/report-gen.js';
 import {
   renderTitle, renderBriefing, renderFollowUp,
   renderDecision, renderResults, renderEnding,
@@ -51,6 +52,7 @@ const ctx = {
     if (npc) openDialogue(ctx, npc);
   },
   openInterview: () => openInterview(ctx),
+  openReportLab: () => openReportLab(ctx),
   openTerminal: () => openTerminalPanel(),
   shelfFlavor: () => shelfFlavor(),
   continueGame: () => render(),

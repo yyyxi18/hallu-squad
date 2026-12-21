@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { VERDICTS } from './src/engine/state.js';
 import { case001 } from './src/data/case001.js';
 import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions } from './src/data/interview.js';
+import { REPORT_PERSONA, buildTemplateReport } from './src/data/report.js';
 
 try {
   loadEnvFile(fileURLToPath(new URL('.env', import.meta.url)));
@@ -345,6 +346,121 @@ async function interviewQuestions(req, res) {
   sendJson(res, 200, { questions, source, ...(note ? { note } : {}) });
 }
 
+// ===== AI 報告模擬 Lab（案件 001）=====
+// 無狀態端點：只生成展示用報告文字，不改動案件資料、證據與計分。
+const REPORT_MAX_TOPIC = 200;
+const REPORT_MAX_REFS = 4;
+const REPORT_MAX_CHARS = 4000;
+
+async function callReportModel(topic, claims, docs) {
+  const refLines = [];
+  if (claims.length) {
+    refLines.push('玩家選取的參考主張：');
+    refLines.push(...claims.map((c) => `－ ${c.id}：${c.text}`));
+  }
+  if (docs.length) {
+    refLines.push('玩家選取的參考文件：');
+    refLines.push(...docs.map((d) => `－ ${d.id}：${d.title}`));
+  }
+  const lines = [
+    '玩家給的主題：' + topic,
+    '',
+    ...(refLines.length ? refLines : ['玩家沒有提供任何參考資料。請生成一份看似有據、但實際上沒有依據的示範報告（這正是本功能的教學點）。']),
+    '',
+    '請輸出報告本體（第一行標題，接著摘要與條列主張）。',
+  ];
+  const response = await fetch(endpoint + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
+    },
+    body: JSON.stringify({
+      model: model || undefined,
+      messages: [
+        { role: 'system', content: REPORT_PERSONA },
+        { role: 'user', content: lines.join('\n') },
+      ],
+      max_tokens: 900,
+      temperature: 0.8,
+      stream: false,
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error('模型服務回應失敗');
+  const data = await response.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供報告');
+  return text.trim().slice(0, REPORT_MAX_CHARS);
+}
+
+async function reportGenerate(req, res) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    sendJson(res, 415, { error: '請使用 JSON 格式' });
+    return;
+  }
+
+  let payload;
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 16384) {
+        sendJson(res, 413, { error: '請求過大' });
+        return;
+      }
+    }
+    payload = JSON.parse(body);
+  } catch {
+    sendJson(res, 400, { error: '無法讀取請求' });
+    return;
+  }
+
+  const topic = typeof payload?.topic === 'string' ? payload.topic.trim() : '';
+  if (!topic || topic.length > REPORT_MAX_TOPIC) {
+    sendJson(res, 400, { error: `topic 必填，且不得超過 ${REPORT_MAX_TOPIC} 字` });
+    return;
+  }
+  const claimIds = Array.isArray(payload?.claims) ? payload.claims : [];
+  const docIds = Array.isArray(payload?.docs) ? payload.docs : [];
+  const validClaimIds = new Set(case001.claims.map((c) => c.id));
+  const validDocIds = new Set(case001.documents.map((d) => d.id));
+  if (claimIds.length > REPORT_MAX_REFS || docIds.length > REPORT_MAX_REFS
+    || !claimIds.every((id) => typeof id === 'string' && validClaimIds.has(id))
+    || !docIds.every((id) => typeof id === 'string' && validDocIds.has(id))) {
+    sendJson(res, 400, { error: `claims／docs 必須是案件內的 id，各最多 ${REPORT_MAX_REFS} 個` });
+    return;
+  }
+
+  const claims = claimIds.map((id) => {
+    const c = case001.claims.find((x) => x.id === id);
+    return { id, text: c.text };
+  });
+  const docs = docIds.map((id) => {
+    const d = case001.documents.find((x) => x.id === id);
+    return { id, title: d.title };
+  });
+
+  let report = null;
+  let source = 'fallback';
+  let note = '';
+  if (endpoint) {
+    try {
+      report = await callReportModel(topic, claims, docs);
+      source = 'model';
+    } catch {
+      note = '模型呼叫失敗，改用本地模板報告。';
+    }
+  }
+  if (!report) {
+    report = buildTemplateReport(topic, claims, docs);
+    if (!note) note = '未設定模型服務，使用本地模板報告。';
+  }
+
+  sendJson(res, 200, { report, source, ...(note ? { note } : {}) });
+}
+
 const server = createServer(async (req, res) => {
   if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host)) {
     res.writeHead(403).end();
@@ -361,6 +477,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/interview-questions' && req.method === 'POST') {
     await interviewQuestions(req, res);
+    return;
+  }
+  if (path === '/api/report-generate' && req.method === 'POST') {
+    await reportGenerate(req, res);
     return;
   }
 

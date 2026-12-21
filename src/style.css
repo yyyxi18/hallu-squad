@@ -553,6 +553,23 @@ input[type="checkbox"] { accent-color: var(--green); }
 /* 底部按鈕列 */
 .interview-foot { display: flex; justify-content: space-between; gap: 8px; }
 
+/* AI 報告模擬 Lab */
+.report-lab-wrap { display: flex; flex-direction: column; gap: 12px; }
+.report-lab-disclaimer { margin: 0; }
+.report-lab-refnote { margin: 0; }
+.report-lab-result { display: flex; flex-direction: column; gap: 8px; }
+.report-lab-result-head { display: flex; align-items: center; gap: 8px; }
+.report-lab-paper {
+  padding: 14px 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 4px;
+}
+.report-lab-paper-title { margin: 0 0 8px; font-size: 15px; font-weight: 750; }
+.report-lab-paper-para { margin: 6px 0; line-height: 1.7; }
+.report-lab-pending { animation: iv-pulse 1.4s ease-in-out infinite; }
+
 /* 個人化結案回饋 */
 .feedback-card { margin: 18px 0; padding: 15px 17px; background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--green); border-radius: 4px; }
 .feedback-card h3 { margin: 0 0 6px; font-size: 16px; }
