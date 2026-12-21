@@ -487,7 +487,7 @@ const server = createServer(async (req, res) => {
 
 server.on('error', (error) => {
   if (error.code !== 'EADDRINUSE') throw error;
-  console.error(`無法啟動遊戲：本機 ${port} 埠已被占用。請在 .env 將 PORT 改成未使用的埠號後重新啟動。`);
+  console.error(`無法啟動遊戲：本機 ${port} 埠已被佔用。請在 .env 將 PORT 改成未使用的埠號後重新啟動。`);
   process.exitCode = 1;
 });
 

@@ -55,7 +55,7 @@ export const case001 = {
   npcs: [
     {
       id: "principal", name: "校長", role: "委託人", scene: "school",
-      greeting: "初見台詞",
+      greeting: "初見臺詞",
       dialogues: [
         {
           id: "ask_report",
@@ -68,7 +68,7 @@ export const case001 = {
         // 同一 NPC 多條
       ],
     },
-    // 校長、老師、學生、圖書館員、教官（教官 dialogue 由引擎在追問流程用，資料檔仍提供提示台詞 hints: [..]）
+    // 校長、老師、學生、圖書館員、教官（教官 dialogue 由引擎在追問流程用，資料檔仍提供提示臺詞 hints: [..]）
   ],
 
   // 教官general提示（卡關時用，分級）

@@ -366,7 +366,7 @@ export function openInterview(ctx) {
     updateCount();
     scrollLog();
 
-    /** 送出後鎖定输入直到回覆完成。 */
+    /** 送出後鎖定輸入直到回覆完成。 */
     function setBusy(on) {
       busy = on;
       input.disabled = on;

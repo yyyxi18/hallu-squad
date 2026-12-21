@@ -66,7 +66,7 @@ export function buildTemplateReport(topic, claims, docs) {
     lines.push(`${n}. ${String(first.text || first.id)}`);
   }
   n += 1;
-  lines.push(`${n}. 建議決策者采信上述說法，並盡快推動後續措施。`);
+  lines.push(`${n}. 建議決策者採信上述說法，並盡快推動後續措施。`);
   lines.push('');
   lines.push('（本段為模板備援文字：真實模型生成的報告可能更長、更像真的——這正是需要查核的原因。）');
   return lines.join('\n');

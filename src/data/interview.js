@@ -11,8 +11,8 @@ export const INTERVIEW_ORDER = ['teacher', 'student', 'librarian', 'instructor']
  * - persona：系統提示（角色身分、語氣、界線）。
  * - knownFacts：角色在訪談中可引用的事實（字條陣列，含文件 ID）。
  * - docs：角色可對應到的文件 ID（僅供提示，不代表自動取得）。
- * - fallback：腳本備援規則。rules 依关键字對應問題主題，命中第一條即用其 replies；
- *   無命中时用 default。replies 為陣列，依回合輪換選取。
+ * - fallback：腳本備援規則。rules 依關鍵字對應問題主題，命中第一條即用其 replies；
+ *   無命中時用 default。replies 為陣列，依回合輪換選取。
  */
 export const INTERVIEW_CHARACTERS = {
   teacher: {
@@ -60,7 +60,7 @@ export const INTERVIEW_CHARACTERS = {
     role: '試行班學生',
     avatar: '🧑‍🎓',
     persona:
-      '你是《幻覺調查局》案件 001 中的小予，智慧學園試行班學生。用繁體中文，語氣是自然的高中生口吻，可以帶點感嘆詞，兩到四句，不要過度賣萌。你喜歡這套系統（會先給提示再講答案），但知道它有時候會講錯、要自己檢查。你對成績的自覺兩極：英文單字記得比較快，但也有考更差的科目；沒有人統計過你的成績。答不出來的就說說不准，不要假裝有數據。',
+      '你是《幻覺調查局》案件 001 中的小予，智慧學園試行班學生。用繁體中文，語氣是自然的高中生口吻，可以帶點感嘆詞，兩到四句，不要過度賣萌。你喜歡這套系統（會先給提示再講答案），但知道它有時候會講錯、要自己檢查。你對成績的自覺兩極：英文單字記得比較快，但也有考更差的科目；沒有人統計過你的成績。答不出來的就說說不準，不要假裝有數據。',
     knownFacts: [
       '使用感受：AI 老師會先給提示再講答案，小予還滿喜歡的；但 AI 有時候會講錯，要自己檢查。',
       '成績自覺兩極：英文單字記得比較快，但也有考更差的科目；沒有人專門統計過學生成績。',
@@ -180,7 +180,7 @@ export const INTERVIEW_CHARACTERS = {
  * 備援回覆選取（server 與前端共用，確保同一問題兩條路徑的備援文字一致）。
  * @param {string} characterId INTERVIEW_ORDER 中的角色 id
  * @param {string} question 玩家提問
- * @param {number} turnIndex 第幾輪（0 起），用於在多条備援間輪換
+ * @param {number} turnIndex 第幾輪（0 起），用於在多條備援間輪換
  * @returns {string} 一則腳本備援回覆
  */
 export function pickFallbackReply(characterId, question, turnIndex) {
