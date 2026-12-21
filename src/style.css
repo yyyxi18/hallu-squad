@@ -519,9 +519,9 @@ input[type="checkbox"] { accent-color: var(--green); }
   text-align: center;
 }
 .iv-plate-avatar { font-size: 24px; line-height: 1.2; }
-[data-case006-portrait="chef"] { --portrait: url('./art/case006-chef.webp'); }
-[data-case006-portrait="manager"] { --portrait: url('./art/case006-manager.webp'); }
-:is(.npc-avatar, .iv-plate-avatar):is([data-case006-portrait="chef"], [data-case006-portrait="manager"]) {
+/* 人物頭像：JS（portraits.js）對有 webp 的 NPC 設定 data-portrait 與 --portrait；
+   未列在對照表的 NPC 維持 emoji 頭像。新增案件頭像只需改 portraits.js 與靜態白名單。 */
+:is(.npc-avatar, .iv-plate-avatar)[data-portrait] {
   width: 64px;
   height: 64px;
   flex: 0 0 auto;

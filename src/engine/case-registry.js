@@ -26,8 +26,43 @@ export const CASE_REGISTRY = [
     exportName: 'case001',
     description: '查證廠商 AI 報告「學習成績提升 40%」的主張。',
   },
+  // ── Phase B 驗收條目（2026-12-21）──
+  // case002–case005 由子代理產出，均通過 R0 validator（0 errors）與案件內容測試；
+  // 沿用 case001／case006 直接註冊的驗收先例。正式發布（case-publisher /review 管線）為獨立步驟。
   {
-    // 原 case002，依《遊戲內容場景配置.md》§7 編號安排改為 case006；case002–case005 保留給主線案件。
+    id: 'case002',
+    version: 1,
+    title: '爆紅的假新聞',
+    path: 'src/data/cases/case002.js',
+    exportName: 'case002',
+    description: '查證 AI 快訊草稿「河岸步道全線封閉七天」的主張。',
+  },
+  {
+    id: 'case003',
+    version: 1,
+    title: '被美化的數字',
+    path: 'src/data/cases/case003.js',
+    exportName: 'case003',
+    description: '查證 AI 政策簡報「導入 AI 後準時率提升 20 個百分點」的主張。',
+  },
+  {
+    id: 'case004',
+    version: 1,
+    title: '互相矛盾的研究',
+    path: 'src/data/cases/case004.js',
+    exportName: 'case004',
+    description: '查證兩份「互相矛盾」的 AI 研究摘要，是否真的矛盾。',
+  },
+  {
+    id: 'case005',
+    version: 1,
+    title: '城市的錯誤決策',
+    path: 'src/data/cases/case005.js',
+    exportName: 'case005',
+    description: '查證 AI 政策簡報「晚間乘車需求減半，應縮減班次」的推論。',
+  },
+  {
+    // 原 case002，依《遊戲內容場景配置.md》§7 編號安排改為 case006；case002–case005 已於 Phase B 補入主線案件。
     id: 'case006',
     version: 1,
     title: '被美化營養午餐報告',

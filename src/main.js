@@ -19,6 +19,7 @@ import { openDialogue } from './ui/dialog.js';
 import { openInterview } from './ui/interview.js';
 import { openReportLab } from './ui/report-gen.js';
 import { openToolsOverlay } from './ui/tools.js';
+import { openStageFlavor } from './ui/stage-flavors.js';
 import {
   renderTitle, renderBriefing, renderFollowUp,
   renderDecision, renderResults, renderEnding,
@@ -127,6 +128,7 @@ const ctx = {
   /** 結算畫面的成長提示（main.js 記錄後填入；null 表示不顯示） */
   growthNotification: null,
   shelfFlavor: () => shelfFlavor(),
+  stageFlavor: (id) => openStageFlavor(id),
   continueGame: () => render(),
   selectCase,
   backToTitle: () => {

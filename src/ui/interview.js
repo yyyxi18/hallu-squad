@@ -15,6 +15,7 @@
 // 安全：所有回覆與使用者文字一律以 textContent 插入，不組含使用者文字的 innerHTML。
 
 import { createOverlay } from './panel.js';
+import { portraitKeyFor } from './portraits.js';
 import {
   interviewCastFor,
   allFallbackRepliesFor,
@@ -169,7 +170,11 @@ export function openInterview(ctx) {
       plate.className = 'iv-plate';
       const ava = document.createElement('span');
       ava.className = 'iv-plate-avatar';
-      if (ctx.caseData.id === 'case006') ava.dataset.case006Portrait = member.npcId;
+      const portraitKey = portraitKeyFor(ctx.caseData, member.npcId);
+      if (portraitKey) {
+        ava.dataset.portrait = portraitKey;
+        ava.style.setProperty('--portrait', `url('./art/${portraitKey}.webp')`);
+      }
       ava.textContent = member.avatar;
       ava.setAttribute('aria-hidden', 'true');
       const nm = document.createElement('span');

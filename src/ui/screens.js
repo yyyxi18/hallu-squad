@@ -27,7 +27,7 @@ export function renderTitle(ctx, hasSave, options = {}) {
     <span class="title-symbol" aria-hidden="true"></span>
     <p class="title-kicker">生成式 AI 資訊鑑識遊戲</p>
     <h1 class="title-logo">幻覺調查局</h1>
-    <p class="title-sub">查證 AI 評估報告，為學校做出有證據支持的採購建議。</p>`;
+    <p class="title-sub">查證 AI 生成的內容，做出有證據支持的結論。</p>`;
   const btns = document.createElement('div');
   btns.className = 'title-btns';
   if (hasSave) {
@@ -193,7 +193,7 @@ export function renderDecision(ctx) {
   const card = document.createElement('div');
   card.className = 'decision-card';
   card.innerHTML = `<h2>結案決策</h2>
-    <p class="task-hint">回答校長的問題：「${caseData.client.question}」選擇你的建議，並勾選支持你結論的證據文件。</p>`;
+    <p class="task-hint">回答委託人「${caseData.client.name}」的問題：「${caseData.client.question}」選擇你的建議，並勾選支持你結論的證據文件。</p>`;
 
   const group = document.createElement('div');
   group.className = 'decision-options';

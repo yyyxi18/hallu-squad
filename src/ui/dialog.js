@@ -5,6 +5,7 @@
 import { createOverlay } from './panel.js';
 import { openDoc } from './panel.js';
 import { askInstructor } from '../llm.js';
+import { portraitKeyFor } from './portraits.js';
 
 const AVATARS = {
   principal: '🧑‍💼', teacher: '🧑‍🏫', student: '🧑‍🎓',
@@ -51,7 +52,11 @@ export function openDialogue(ctx, npc) {
     if (npc.id === 'instructor') {
       ava.classList.add('instructor-avatar');
     } else {
-      if (caseData.id === 'case006') ava.dataset.case006Portrait = npc.id;
+      const portraitKey = portraitKeyFor(caseData, npc.id);
+      if (portraitKey) {
+        ava.dataset.portrait = portraitKey;
+        ava.style.setProperty('--portrait', `url('./art/${portraitKey}.webp')`);
+      }
       ava.textContent = avatarFor(npc);
     }
     ava.setAttribute('aria-hidden', 'true');

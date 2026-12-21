@@ -59,7 +59,11 @@ export function renderScene(ctx) {
   const image = document.createElement('img');
   image.className = 'scene-art';
   image.alt = '';
-  const art = scene === 'canteen' ? 'canteen-v2' : scene;
+  // canteen 有 v2 美術；case004 的 archive 是「操作區版」背景（archive-case004.webp），
+  // 其餘案件沿用通用 archive.webp。
+  const art = scene === 'canteen' ? 'canteen-v2'
+    : (scene === 'archive' && ctx.caseData && ctx.caseData.id === 'case004') ? 'archive-case004'
+    : scene;
   image.src = 'src/art/' + art + '.webp';
   image.draggable = false;
   stage.append(image);
@@ -86,12 +90,52 @@ export function renderScene(ctx) {
       ...npcHotspots(ctx, 'school'),
       hotspot('whiteboard', 'AI 評估報告', 68, 68, ctx.openReport),
     );
-  } else {
+  } else if (scene === 'news') {
+    // case002 城市新聞社：編輯臺／公布欄／檔案櫃為主題定位熱點（文件由 NPC 對話給出）；
+    // n4 郭明哲僅透過電話出場——不設人物熱點，由「倒數看板與電話」熱點呼叫 talkTo('n4')
+    // （見 case002.js n4 註解）。座標為估計值，後續可依背景圖微調。
+    const npcs = npcHotspots(ctx, 'news').filter((h) => h.dataset.id !== 'n4');
     stage.append(
-      ...npcHotspots(ctx, 'archive'),
-      hotspot('terminal', '搜尋終端機', 73, 68, ctx.openTerminal),
-      hotspot('shelves', '書架', 25, 41, ctx.shelfFlavor),
+      ...npcs,
+      hotspot('editorial-desk', '中央編輯臺', 50, 60, () => ctx.stageFlavor('editorial-desk')),
+      hotspot('news-bulletin', '新聞稿公布欄', 16, 42, () => ctx.stageFlavor('news-bulletin')),
+      hotspot('media-cabinet', '媒體檔案櫃', 72, 26, () => ctx.stageFlavor('media-cabinet')),
+      hotspot('countdown-phone', '倒數看板與電話', 84, 56, () => ctx.talkTo('n4')),
     );
+  } else if (scene === 'tech') {
+    // case003 科技企業大樓：產品展示臺／分析報表螢幕／研究員工作區
+    stage.append(
+      ...npcHotspots(ctx, 'tech'),
+      hotspot('product-display', '產品展示臺', 14, 62, () => ctx.stageFlavor('product-display')),
+      hotspot('analytics-screen', '分析報表螢幕', 50, 36, () => ctx.stageFlavor('analytics-screen')),
+      hotspot('research-desk', '研究員工作區', 82, 60, () => ctx.stageFlavor('research-desk')),
+    );
+  } else if (scene === 'city') {
+    // case005 城市管理中心：會議室長桌／公開統計螢幕／政策檔案櫃／意見收件桌
+    stage.append(
+      ...npcHotspots(ctx, 'city'),
+      hotspot('meeting-table', '會議室長桌', 53, 62, () => ctx.stageFlavor('meeting-table')),
+      hotspot('stats-screen', '公開統計螢幕', 15, 28, () => ctx.stageFlavor('stats-screen')),
+      hotspot('policy-cabinet', '政策檔案櫃', 87, 32, () => ctx.stageFlavor('policy-cabinet')),
+      hotspot('feedback-desk', '意見收件桌', 86, 68, () => ctx.stageFlavor('feedback-desk')),
+    );
+  } else if (scene === 'archive') {
+    if (ctx.caseData && ctx.caseData.id === 'case004') {
+      // case004 操作區版資料庫：索引終端機／雙人閱覽桌／期刊版本架（背景為 archive-case004.webp）
+      stage.append(
+        ...npcHotspots(ctx, 'archive'),
+        hotspot('index-terminal', '索引終端機', 18, 46, ctx.openTerminal),
+        hotspot('reading-table', '雙人閱覽桌', 50, 66, () => ctx.stageFlavor('reading-table')),
+        hotspot('journal-shelf', '期刊版本架', 84, 32, () => ctx.stageFlavor('journal-shelf')),
+      );
+    } else {
+      // case001／case002／case003／case005 共用通用資料庫熱點
+      stage.append(
+        ...npcHotspots(ctx, 'archive'),
+        hotspot('terminal', '搜尋終端機', 73, 68, ctx.openTerminal),
+        hotspot('shelves', '書架', 25, 41, ctx.shelfFlavor),
+      );
+    }
   }
 
   const hint = document.createElement('p');

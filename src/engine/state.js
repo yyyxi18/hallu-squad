@@ -118,10 +118,10 @@ export const VERDICT_IDS = Object.keys(VERDICTS);
 export const RELS = ['support', 'refute', 'limit'];
 export const REL_LABELS = { support: '支持', refute: '反駁', limit: '限制' };
 
-// 結案決策三選項
+// 結案決策三選項（全案件共用；案件語境由 endings 與簡報承載，此處保持案件通用文案）
 export const DECISIONS = [
-  { id: 'adopt', label: '採用', desc: '直接採購這套 AI 學習系統。' },
-  { id: 'conditional', label: '條件式採用', desc: '先小規模試行、要求補件與定期複檢，再決定全面採購。' },
+  { id: 'adopt', label: '採用', desc: '依目前證據，直接採用這個方案。' },
+  { id: 'conditional', label: '條件式採用', desc: '先要求補件與複核，再決定是否全面採用。' },
   { id: 'hold', label: '暫緩採用', desc: '證據不足，要求更多資料後再評估。' },
 ];
 
