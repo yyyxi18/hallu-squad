@@ -1,0 +1,28 @@
+{
+  "name": "hallu-squad",
+  "version": "1.0.0",
+  "description": "幻覺調查局：生成式AI資訊鑑識遊戲",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yyyxi18/hallu-squad.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/yyyxi18/hallu-squad/issues"
+  },
+  "homepage": "https://github.com/yyyxi18/hallu-squad#readme",
+  "private": "true",
+  "dependencies": {
+    "opencc-js": "^1.4.2"
+  }
+}

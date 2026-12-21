@@ -1,10 +1,11 @@
-// src/ui/interview.js — 四人圓桌訪談面板（多案件：角色跨案件沿用，案件脈絡來自當前案件）
-// 職責：玩家在單一對話串中提問，陳老師、小予、圖書館員與鑑識教官依序回覆，
-//       後續角色承接前面已公開的發言；玩家可在同一串繼續追問。
+// src/ui/interview.js — 圓桌訪談面板（多案件：卡司依案件而定）
+// 職責：玩家在單一對話串中提問，案件的四位角色（case001 為陳老師、小予、圖書館員與鑑識教官；
+//       其他案件為案件自己的 NPC）在同一場對話中依序回覆，後續角色承接前面已公開的發言；
+//       玩家可在同一串繼續追問。
 // 資料流：POST /api/interview-round，請求 { caseId, question, history }，
 //       回應 { turn, replies: [{npcId, name, role, text, source}], note? }。
 //       後端未啟動、非 200 或逾時（25 秒）→ 改用 ../data/interview.js 的腳本備援
-//       （case001 用已核准腳本；其他案件用通用備援，不捏造案件事實），
+//       （case001 用已核准腳本；其他案件用案件 NPC 的台詞腳本，不捏造案件事實），
 //       每則回覆一律標示來源（模型回覆／⚠ 備援）。
 //       另有「依證據板生成追問問題」：POST /api/interview-questions，
 //       請求 { caseId, claims, docs }（證據板選取的主張與文件 id），
@@ -15,8 +16,7 @@
 
 import { createOverlay } from './panel.js';
 import {
-  INTERVIEW_ORDER,
-  INTERVIEW_CHARACTERS,
+  interviewCastFor,
   allFallbackRepliesFor,
   pickFallbackReplyFor,
   buildTemplateQuestions,
@@ -89,9 +89,9 @@ function playerMessage(text) {
   return wrap;
 }
 
-/** 角色氣泡：名牌＋來源徽章＋本文。entry：{ npcId, name, text, source } */
-function npcMessage(entry) {
-  const ch = INTERVIEW_CHARACTERS[entry.npcId];
+/** 角色氣泡：名牌＋來源徽章＋本文。entry：{ npcId, name, text, source }；castById 供缺名時查卡司。 */
+function npcMessage(entry, castById) {
+  const ch = castById[entry.npcId];
   const wrap = document.createElement('div');
   wrap.className = 'iv-msg iv-msg-npc';
   wrap.dataset.npc = entry.npcId;
@@ -119,8 +119,8 @@ function npcMessage(entry) {
 }
 
 /** 「生成中…」佔位氣泡。 */
-function pendingMessage(npcId) {
-  const ch = INTERVIEW_CHARACTERS[npcId];
+function pendingMessage(npcId, castById) {
+  const ch = castById[npcId];
   const wrap = document.createElement('div');
   wrap.className = 'iv-msg iv-msg-npc is-pending';
   wrap.dataset.npc = npcId;
@@ -147,7 +147,13 @@ export function openInterview(ctx) {
   // state 可能尚無此欄位，先確認存在再推入。
   if (!Array.isArray(ctx.state.interviewHistory)) ctx.state.interviewHistory = [];
 
-  createOverlay('🛋️ 四人圓桌訪談', (body, close) => {
+  // 卡司依案件而定：case001 為四位常客角色，其他案件為案件自己的 NPC（前後端共用同一來源）。
+  const cast = interviewCastFor(ctx.caseData);
+  const castIds = cast.map((member) => member.npcId);
+  const castById = Object.fromEntries(cast.map((member) => [member.npcId, member]));
+  const title = cast.length === 4 ? '🛋️ 四人圓桌訪談' : '🛋️ 圓桌訪談';
+
+  createOverlay(title, (body, close) => {
     const history = ctx.state.interviewHistory;
     let busy = false;
 
@@ -158,26 +164,25 @@ export function openInterview(ctx) {
     const plates = document.createElement('div');
     plates.className = 'interview-plates';
     const plateStatus = {};
-    for (const id of INTERVIEW_ORDER) {
-      const ch = INTERVIEW_CHARACTERS[id];
+    for (const member of cast) {
       const plate = document.createElement('div');
       plate.className = 'iv-plate';
       const ava = document.createElement('span');
       ava.className = 'iv-plate-avatar';
-      ava.textContent = ch.avatar;
+      ava.textContent = member.avatar;
       ava.setAttribute('aria-hidden', 'true');
       const nm = document.createElement('span');
       nm.className = 'iv-plate-name';
-      nm.textContent = ch.name;
+      nm.textContent = member.name;
       const role = document.createElement('span');
       role.className = 'iv-plate-role';
-      role.textContent = ch.role;
+      role.textContent = member.role;
       const status = document.createElement('span');
       status.className = 'iv-plate-status';
       status.textContent = '準備中…';
       plate.append(ava, nm, role, status);
       plates.append(plate);
-      plateStatus[id] = status;
+      plateStatus[member.npcId] = status;
     }
     wrap.append(plates);
 
@@ -190,7 +195,7 @@ export function openInterview(ctx) {
       else status.textContent = '準備中…';
     }
     // 重開面板時，名牌狀態沿用歷史中各角色最後一則回覆的來源。
-    for (const id of INTERVIEW_ORDER) {
+    for (const id of castIds) {
       let last = null;
       for (const h of history) if (h && h.speaker === id) last = h;
       if (last && last.source) setPlate(id, last.source);
@@ -205,14 +210,14 @@ export function openInterview(ctx) {
     if (history.length === 0) {
       emptyHint = document.createElement('p');
       emptyHint.className = 'doc-meta';
-      emptyHint.textContent = '尚未提問。輸入問題或點下面的示範問題，四位角色會在同一場對話中依序回覆。';
+      emptyHint.textContent = `尚未提問。輸入問題或點下面的示範問題，${cast.length}位角色會在同一場對話中依序回覆。`;
       log.append(emptyHint);
     } else {
       for (const h of history) {
         if (!h || typeof h.text !== 'string') continue;
         if (h.speaker === 'player') log.append(playerMessage(h.text));
-        else if (INTERVIEW_ORDER.includes(h.speaker)) {
-          log.append(npcMessage({ npcId: h.speaker, name: h.name, text: h.text, source: h.source }));
+        else if (castIds.includes(h.speaker)) {
+          log.append(npcMessage({ npcId: h.speaker, name: h.name, text: h.text, source: h.source }, castById));
         }
       }
     }
@@ -409,7 +414,7 @@ export function openInterview(ctx) {
       const turnIndex = history.filter((h) => h && h.speaker === 'player').length;
       // 請求用 history：只帶既有對話（不含本題），僅保留契約允許的 speaker。
       const requestHistory = history
-        .filter((h) => h && (h.speaker === 'player' || INTERVIEW_ORDER.includes(h.speaker)))
+        .filter((h) => h && (h.speaker === 'player' || castIds.includes(h.speaker)))
         .map((h) => ({ speaker: h.speaker, text: String(h.text || '').slice(0, 600) }));
 
       setBusy(true);
@@ -421,13 +426,13 @@ export function openInterview(ctx) {
       input.value = '';
       updateCount();
 
-      // 四位角色的「生成中…」佔位；名牌回到「準備中…」。
+      // 各角色的「生成中…」佔位；名牌回到「準備中…」。
       const placeholders = {};
-      for (const id of INTERVIEW_ORDER) {
-        const ph = pendingMessage(id);
+      for (const member of cast) {
+        const ph = pendingMessage(member.npcId, castById);
         log.append(ph);
-        placeholders[id] = ph;
-        setPlate(id, null);
+        placeholders[member.npcId] = ph;
+        setPlate(member.npcId, null);
       }
       scrollLog();
 
@@ -444,21 +449,20 @@ export function openInterview(ctx) {
           const data = await response.json();
           if (data && Array.isArray(data.replies)) {
             note = typeof data.note === 'string' ? data.note.trim() : '';
-            // 依 INTERVIEW_ORDER 核對四人是否齊全；缺件或文字空白者改用該角色備援。
+            // 依卡司核對角色是否齊全；缺件或文字空白者改用該角色備援。
             const byId = new Map();
             for (const r of data.replies) {
-              if (r && typeof r === 'object' && INTERVIEW_ORDER.includes(r.npcId)) byId.set(r.npcId, r);
+              if (r && typeof r === 'object' && castIds.includes(r.npcId)) byId.set(r.npcId, r);
             }
-            if (INTERVIEW_ORDER.every((id) => byId.has(id))) {
-              replies = INTERVIEW_ORDER.map((id) => {
-                const r = byId.get(id);
-                const ch = INTERVIEW_CHARACTERS[id];
+            if (cast.every((member) => byId.has(member.npcId))) {
+              replies = cast.map((member) => {
+                const r = byId.get(member.npcId);
                 const text = String(r.text || '').trim();
                 return {
-                  npcId: id,
-                  name: ch.name,
-                  role: ch.role,
-                  text: text || pickFallbackReplyFor(ctx.caseData, id, question, turnIndex),
+                  npcId: member.npcId,
+                  name: r.name || member.name,
+                  role: r.role || member.role,
+                  text: text || pickFallbackReplyFor(ctx.caseData, member.npcId, question, turnIndex),
                   source: text && r.source === 'model' ? 'model' : 'fallback',
                 };
               });
@@ -476,7 +480,7 @@ export function openInterview(ctx) {
       // 以實際回覆取代佔位，更新名牌徽章，並寫回歷史。
       for (const reply of replies) {
         const ph = placeholders[reply.npcId];
-        const msg = npcMessage(reply);
+        const msg = npcMessage(reply, castById);
         if (ph && ph.parentNode) ph.replaceWith(msg);
         else log.append(msg);
         setPlate(reply.npcId, reply.source);

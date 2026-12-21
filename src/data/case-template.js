@@ -309,6 +309,10 @@ export function sanitizeNpcInput(parsed, { id = '', docIds = new Set() } = {}) {
     name: str(npc.name, 40) || CASE_TODO,
     role: str(npc.role, 60) || CASE_TODO,
     scene: LOCATIONS.includes(npc.scene) ? npc.scene : '',
+    // 可選的熱點位置 [x%, y%]：僅在兩值皆為 0–100 的數字時保留（多案件定位用）。
+    ...(Array.isArray(npc.pos) && npc.pos.length === 2
+      && npc.pos.every((v) => Number.isFinite(v) && v >= 0 && v <= 100)
+      ? { pos: [npc.pos[0], npc.pos[1]] } : {}),
     greeting: str(npc.greeting, 300) || CASE_TODO,
     dialogues: dialogues.length
       ? dialogues

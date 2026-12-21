@@ -8,11 +8,16 @@ import { askInstructor } from '../llm.js';
 
 const AVATARS = {
   principal: '🧑‍💼', teacher: '🧑‍🏫', student: '🧑‍🎓',
-  librarian: '🧑‍💻',
+  librarian: '🧑‍💻', instructor: '🕵️',
 };
 
+/** 頭像：先按 id，再按角色身分（多案件 NPC），最後才用預設表情。 */
 function avatarFor(npc) {
-  return AVATARS[npc.id] || '🙂';
+  if (AVATARS[npc.id]) return AVATARS[npc.id];
+  const role = String(npc.role || '');
+  if (role.includes('委託')) return '🧑‍💼';
+  if (role.includes('膳食') || role.includes('機組') || role.includes('組員')) return '🧑‍🍳';
+  return '🙂';
 }
 
 /** 對話氣泡 */

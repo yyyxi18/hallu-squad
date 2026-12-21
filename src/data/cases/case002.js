@@ -231,6 +231,7 @@ export const case002 = {
       name: "方主任",
       role: "委託人",
       scene: "school",
+      pos: [10, 32],
       greeting:
         "調查員，這份評估報告是廠商請 AI 整理的。我只看得懂「營養均衡提升 35%」那一句，其餘的實在超出我的專業。",
       dialogues: [
@@ -263,6 +264,7 @@ export const case002 = {
       name: "周組員",
       role: "智慧學園膳食組",
       scene: "school",
+      pos: [85, 28],
       greeting:
         "我在膳食組做了二十年，菜單好不好，學生餐盤最誠實。報告裡寫的東西，跟我看到的是兩回事。",
       dialogues: [

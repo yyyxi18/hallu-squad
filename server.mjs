@@ -5,12 +5,12 @@ import { createServer } from 'node:http';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { Converter } from 'opencc-js';
 import { VERDICTS } from './src/engine/state.js';
 // 審閱管線（R2，本輪範圍外）仍以 case001 作為基準案件；訪談／報告端點一律用下方 loadCaseById() 動態載入。
 import { case001 } from './src/data/case001.js';
 import {
-  INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions,
-  buildCaseCharacterContext, pickGenericFallbackReply,
+  buildTemplateQuestions, interviewCastFor, pickFallbackReplyFor,
 } from './src/data/interview.js';
 import { REPORT_PERSONA, buildTemplateReport } from './src/data/report.js';
 import { latestCaseEntry, nodeCaseUrl } from './src/engine/case-registry.js';
@@ -46,6 +46,14 @@ const forcedFallbackNpcs = new Set(
   (process.env.LLM_FAIL_NPC || '').split(',').map((id) => id.trim()).filter(Boolean),
 );
 const clueCache = new Map();
+
+// ===== 模型輸出正體字轉換 =====
+// 模型偶混簡體字（已知限制）：所有模型回覆經 chatCompletion() 統一轉為繁體，
+// 並把「數據庫」統一為本專案慣用詞「資料庫」。前端腳本備援文字本來就是繁體，不受影響。
+const simplifiedToTraditional = Converter({ from: 'cn', to: 'tw' });
+function toTraditionalText(text) {
+  return simplifiedToTraditional(String(text)).replaceAll('數據庫', '資料庫');
+}
 
 // ===== R3 多案件載入 =====
 // 端點請求可帶 caseId（預設 case001）；案件檔經註冊表 dynamic import，並用 module 層 cache 避免重複載入。
@@ -258,7 +266,7 @@ async function chatCompletion(messages, { maxTokens, temperature = 0.7, timeoutM
       if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
       const data = await response.json();
       const text = data?.choices?.[0]?.message?.content;
-      if (typeof text === 'string' && text.trim()) return text.trim();
+      if (typeof text === 'string' && text.trim()) return toTraditionalText(text.trim());
       // content 為空（推理用盡 token）→ 重試一次；日誌記錄第一次失敗原因
       if (attempt === 0) logModelIssue('chat-completion:retry', new Error('模型回傳空內容（推理型模型可能把 token 用在了內部推理），自動重試'));
     }
@@ -329,23 +337,9 @@ async function instructorHint(req, res) {
 
 // ===== 四人圓桌訪談（多案件）=====
 // 無狀態端點：模型回覆只做文字呈現，不改動案件資料、證據與計分。
-// 角色人設跨案件沿用；case001 用已核准的 knownFacts，其他案件的事實脈絡由當前案件產生。
-const INTERVIEW_SPEAKERS = new Set(['player', ...INTERVIEW_ORDER]);
-
-/** 依案件與角色取得系統提示人設與可引用事實（case001 用 curated 內容）。 */
-function interviewCharacterContext(caseData, npcId) {
-  if (caseData.id === 'case001') {
-    const character = INTERVIEW_CHARACTERS[npcId];
-    return { persona: character.persona, facts: character.knownFacts };
-  }
-  return buildCaseCharacterContext(caseData, npcId);
-}
-
-/** 腳本備援回覆：case001 用已核准腳本，其他案件用通用備援（不捏造案件事實）。 */
-function fallbackReplyText(caseData, npcId, question, turnIndex) {
-  if (caseData.id === 'case001') return pickFallbackReply(npcId, question, turnIndex);
-  return pickGenericFallbackReply(npcId, question);
-}
+// 卡司依案件而定（interviewCastFor，前後端共用）：case001 用已核准腳本的四位常客角色；
+// 其他案件用案件自己的 NPC。備援回覆同樣依案件：case001 用已核准腳本，
+// 其他案件用 NPC 自己的對話台詞腳本，不捏造案件事實。
 
 /** 案件背景簡述（給模型的使用者提示第一行）；case001 保留原文。 */
 function interviewCaseBrief(caseData) {
@@ -412,14 +406,6 @@ async function interviewRound(req, res) {
     sendJson(res, 400, { error: 'history 必須是不超過 40 筆的陣列' });
     return;
   }
-  for (const entry of history) {
-    if (!entry || typeof entry !== 'object'
-      || !INTERVIEW_SPEAKERS.has(entry.speaker)
-      || typeof entry.text !== 'string' || entry.text.length > 600) {
-      sendJson(res, 400, { error: 'history 內含不合規的訊息（speaker 或 text 無效）' });
-      return;
-    }
-  }
   const turnIndex = history.filter((entry) => entry.speaker === 'player').length;
 
   // R3 多案件：請求可帶 caseId（預設 case001）；無效案件回 400。
@@ -429,41 +415,50 @@ async function interviewRound(req, res) {
     sendJson(res, 400, { error: `無效的案件 id：${caseId}` });
     return;
   }
+  // 歷史訊息的 speaker 限於當前案件卡司＋player（多案件：不同案件角色不同）。
+  const cast = interviewCastFor(caseData);
+  const speakers = new Set(['player', ...cast.map((member) => member.npcId)]);
+  for (const entry of history) {
+    if (!entry || typeof entry !== 'object'
+      || !speakers.has(entry.speaker)
+      || typeof entry.text !== 'string' || entry.text.length > 600) {
+      sendJson(res, 400, { error: 'history 內含不合規的訊息（speaker 或 text 無效）' });
+      return;
+    }
+  }
   const brief = interviewCaseBrief(caseData);
 
-  // 依 INTERVIEW_ORDER 逐一（不可並行）呼叫模型；失敗或無端點時改用腳本備援，一律不報 5xx。
+  // 依卡司逐一（不可並行）呼叫模型；失敗或無端點時改用腳本備援，一律不報 5xx。
   const replies = [];
   const failedNames = [];
-  for (const npcId of INTERVIEW_ORDER) {
-    const character = INTERVIEW_CHARACTERS[npcId];
-    const { persona: charPersona, facts } = interviewCharacterContext(caseData, npcId);
+  for (const member of cast) {
     let text = null;
-    if (endpoint && !forcedFallbackNpcs.has(npcId)) {
+    if (endpoint && !forcedFallbackNpcs.has(member.npcId)) {
       try {
-        text = await callInterviewModel(charPersona, facts, brief, question, replies);
+        text = await callInterviewModel(member.persona, member.facts, brief, question, replies);
       } catch (error) {
-        logModelIssue('interview-round:' + npcId, error);
+        logModelIssue('interview-round:' + member.npcId, error);
         text = null;
       }
     }
     if (text) {
-      replies.push({ npcId, name: character.name, role: character.role, text, source: 'model' });
+      replies.push({ npcId: member.npcId, name: member.name, role: member.role, text, source: 'model' });
     } else {
       replies.push({
-        npcId,
-        name: character.name,
-        role: character.role,
-        text: fallbackReplyText(caseData, npcId, question, turnIndex),
+        npcId: member.npcId,
+        name: member.name,
+        role: member.role,
+        text: pickFallbackReplyFor(caseData, member.npcId, question, turnIndex),
         source: 'fallback',
       });
-      if (endpoint) failedNames.push(character.name);
+      if (endpoint) failedNames.push(member.name);
     }
   }
 
   let note;
   if (!endpoint) {
     note = '未設定模型服務，使用腳本備援。';
-  } else if (failedNames.length === INTERVIEW_ORDER.length) {
+  } else if (failedNames.length === cast.length) {
     note = '模型服務呼叫失敗，四位角色全使用腳本備援。';
   } else if (failedNames.length > 0) {
     note = failedNames.map((name) => name + '的模型呼叫失敗，該角色改用腳本備援。').join('');

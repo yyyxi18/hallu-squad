@@ -27,12 +27,17 @@ const NPC_FALLBACK_POSITIONS = [
   [24, 60], [46, 40], [68, 55], [35, 35], [58, 62], [20, 42], [40, 70], [62, 38],
 ];
 
-/** 依案件資料建立指定場景的 NPC 熱點 */
+/**
+ * 案件可自帶 npc.pos（[x%, y%]）指定熱點位置；未指定時用 id 對照表，
+ * 再沒有就用備援座標。case002 的方主任、周組員在場景圖中沒有對應人物，
+ * 改放在空地（牆面）位置，避免熱點落在其他案件的人物身上。
+ */
 function npcHotspots(ctx, scene) {
   const npcs = (ctx.caseData && ctx.caseData.npcs) || [];
   const inScene = npcs.filter((n) => n.scene === scene);
   return inScene.map((npc, i) => {
-    const [x, y] = NPC_POSITIONS[npc.id] || NPC_FALLBACK_POSITIONS[i % NPC_FALLBACK_POSITIONS.length];
+    const [x, y] = Array.isArray(npc.pos) ? npc.pos
+      : (NPC_POSITIONS[npc.id] || NPC_FALLBACK_POSITIONS[i % NPC_FALLBACK_POSITIONS.length]);
     return hotspot(npc.id, npc.name, x, y, () => ctx.talkTo(npc.id));
   });
 }
