@@ -4,6 +4,7 @@
 import { DECISIONS, VERDICTS } from '../engine/state.js';
 import { computeScore } from '../engine/scoring.js';
 import { buildFeedback } from '../engine/feedback.js';
+import { feedbackToPlainText, passesFactGuard, parseFeedbackText } from '../data/feedback-polish.js';
 
 function screenShell(className) {
   const div = document.createElement('div');
@@ -205,6 +206,36 @@ export function renderDecision(ctx) {
 }
 
 /* ---------- 計分結算 ---------- */
+
+/**
+ * 嘗試請後端潤飾結案回饋的語氣（僅文字層）。後端不存在（GitHub Pages 靜態版）、
+ * 非 200、逾時或前端事實守衛未通過時，靜默維持固定回饋原文，不顯示錯誤。
+ * @param {HTMLElement} fbHead 回饋標題（通過時掛上「模型潤飾」徽章）
+ * @param {HTMLElement} fbNote 回饋備註（通過時更新說明的文字）
+ * @param {string} originalText 固定回饋原文（feedbackToPlainText 輸出）
+ * @param {(polished:{summary:string, sections:Array})=>void} applyPolished 替換文字的回呼
+ */
+function attachFeedbackPolish(fbHead, fbNote, originalText, applyPolished) {
+  if (typeof fetch !== 'function') return;
+  fetch('/api/feedback-polish', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: originalText }),
+    signal: AbortSignal.timeout(30000),
+  })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      if (!data || data.source !== 'model' || typeof data.text !== 'string') return;
+      const polishedText = data.text.trim();
+      if (!polishedText || polishedText === originalText) return;
+      // 前端側同樣的事實守衛：數字／證據 id／區塊結構必須與原文一致才替換。
+      const parsed = parseFeedbackText(polishedText);
+      if (!parsed || !passesFactGuard(originalText, polishedText)) return;
+      applyPolished(parsed);
+    })
+    .catch(() => { /* 後端未啟動或逾時：靜默使用固定回饋原文。 */ });
+}
+
 export function renderResults(ctx) {
   const s = screenShell('results-screen');
   const result = computeScore(ctx.caseData, ctx.state);
@@ -256,7 +287,8 @@ export function renderResults(ctx) {
   table.append(tb);
   card.append(table);
 
-  // 個人化結案回饋：由既有計分結果組合文字（固定規則，不呼叫模型）
+  // 個人化結案回饋：由既有計分結果組合文字（固定規則，不呼叫模型）；
+  // 另嘗試呼叫後端潤飾語氣，僅當事實守衛通過才替換顯示文字（失敗靜默維持原文）。
   const feedback = buildFeedback(ctx.caseData, ctx.state, result);
   const fbCard = document.createElement('section');
   fbCard.className = 'feedback-card';
@@ -267,6 +299,7 @@ export function renderResults(ctx) {
   fbSummary.className = 'fb-summary';
   fbSummary.textContent = feedback.summary;
   fbCard.append(fbHead, fbSummary);
+  const fbItemEls = [];
   for (const section of feedback.sections) {
     const box = document.createElement('div');
     box.className = 'fb-section';
@@ -277,6 +310,7 @@ export function renderResults(ctx) {
       const li = document.createElement('li');
       li.className = `fb-${item.tone}`;
       li.textContent = item.text;
+      fbItemEls.push(li);
       ul.append(li);
     }
     box.append(st, ul);
@@ -286,6 +320,18 @@ export function renderResults(ctx) {
   fbNote.className = 'fb-note';
   fbNote.textContent = feedback.note;
   fbCard.append(fbNote);
+  attachFeedbackPolish(fbHead, fbNote, feedbackToPlainText(feedback), (polished) => {
+    // 模型潤飾：只替換文字（結構已通過守衛），計分與判定不變。
+    fbSummary.textContent = polished.summary;
+    const flat = polished.sections.flatMap((sec) => sec.items);
+    flat.forEach((text, i) => { if (fbItemEls[i]) fbItemEls[i].textContent = text; });
+    const badge = document.createElement('span');
+    badge.className = 'iv-badge model';
+    badge.textContent = '模型潤飾';
+    fbHead.append(badge);
+    fbNote.textContent = '回饋文字經模型潤飾語氣；分數、證據引用與判定均由固定規則決定，'
+      + '潤飾結果已通過數字與證據 id 核對，不會影響計分。';
+  });
   card.append(fbCard);
 
   const toEnding = document.createElement('button');

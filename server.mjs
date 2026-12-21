@@ -9,6 +9,10 @@ import { case001 } from './src/data/case001.js';
 import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions } from './src/data/interview.js';
 import { REPORT_PERSONA, buildTemplateReport } from './src/data/report.js';
 import {
+  FEEDBACK_POLISH_MAX_INPUT, FEEDBACK_POLISH_MAX_OUTPUT,
+  buildFeedbackPolishMessages, parseFeedbackText, passesFactGuard,
+} from './src/data/feedback-polish.js';
+import {
   CASE_DRAFT_PERSONA, buildCaseTemplate, assembleCaseDraft,
   sanitizeTitleInput, sanitizeClientInput, sanitizeClaimInput, sanitizeDocumentInput,
   sanitizeNpcInput, sanitizeEndingInput, sanitizeHintsInput,
@@ -493,6 +497,83 @@ async function reportGenerate(req, res) {
   sendJson(res, 200, { report, source, ...(note ? { note } : {}) });
 }
 
+// ===== 結案回饋的模型潤飾 =====
+// 鐵律：模型只調語氣；分數、證據引用、判定一律由固定規則決定。
+// 回應前做事實守衛：輸出的數字集合與證據 id 集合必須與輸入一致，
+// 不一致或結構跑版就降為固定回饋原文。模型失敗或未設定時回 source: 'fallback'，不回 5xx。
+const FEEDBACK_POLISH_TIMEOUT_MS = 25000;
+
+/** 剝掉模型可能包的 code fence 與前後空白。 */
+function stripCodeFence(text) {
+  const body = String(text ?? '').trim();
+  const fenced = body.match(/^```[^\n]*\n([\s\S]*?)\s*```$/);
+  return (fenced ? fenced[1] : body).trim();
+}
+
+async function feedbackPolish(req, res) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    sendJson(res, 415, { error: '請使用 JSON 格式' });
+    return;
+  }
+
+  let payload;
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 32768) {
+        sendJson(res, 413, { error: '潤飾請求過大' });
+        return;
+      }
+    }
+    payload = JSON.parse(body);
+  } catch {
+    sendJson(res, 400, { error: '無法讀取潤飾請求' });
+    return;
+  }
+
+  const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+  if (!text || text.length > FEEDBACK_POLISH_MAX_INPUT) {
+    sendJson(res, 400, { error: `text 必填，且不得超過 ${FEEDBACK_POLISH_MAX_INPUT} 字` });
+    return;
+  }
+  const parsed = parseFeedbackText(text);
+  if (!parsed) {
+    sendJson(res, 400, { error: 'text 不符合結案回饋結構（第一行為摘要，其後為【區塊標題】與「- 」條目）' });
+    return;
+  }
+
+  let polished = null;
+  let note = '';
+  if (endpoint) {
+    try {
+      const raw = await chatCompletion(buildFeedbackPolishMessages(parsed), {
+        maxTokens: 4000, temperature: 0.5, timeoutMs: FEEDBACK_POLISH_TIMEOUT_MS,
+      });
+      const output = stripCodeFence(raw);
+      if (output.length > FEEDBACK_POLISH_MAX_OUTPUT) {
+        note = '模型輸出過長，改用固定回饋原文。';
+      } else if (!passesFactGuard(text, output)) {
+        // 事實守衛：數字／證據 id／區塊結構與輸入不一致，一律降等。
+        note = '模型輸出未通過事實守衛（數字、證據 id 或區塊結構與原文不一致），改用固定回饋原文。';
+      } else {
+        polished = output;
+      }
+    } catch (error) {
+      logModelIssue('feedback-polish', error);
+      note = '模型呼叫失敗，改用固定回饋原文。';
+    }
+  } else {
+    note = '未設定模型服務，使用固定回饋原文。';
+  }
+
+  sendJson(res, 200, {
+    text: polished || text,
+    source: polished ? 'model' : 'fallback',
+    ...(note ? { note } : {}),
+  });
+}
+
 // ===== 案件草稿生成（教師審閱機制 R1）＋單項再生（R2）=====
 // 生成端點不進遊戲載入路徑。R2：整案生成後建立審閱會話（存 tmp/review-state.json）；
 // 帶 item 參數時只再生單一項目（設計稿 §3.1：逐項再生於 R2 交付）。
@@ -837,6 +918,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/report-generate' && req.method === 'POST') {
     await reportGenerate(req, res);
+    return;
+  }
+  if (path === '/api/feedback-polish' && req.method === 'POST') {
+    await feedbackPolish(req, res);
     return;
   }
   if (path === '/api/case-draft-generate' && req.method === 'POST') {
