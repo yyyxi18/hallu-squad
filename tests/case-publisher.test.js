@@ -262,3 +262,16 @@ test('insertRegistryEntry：在 CASE_REGISTRY 標記後插入條目，其餘內�
   assert.equal(insertRegistryEntry('const x = 1;', entry), null);
   assert.equal(insertRegistryEntry(sample, { id: 'bad' }), null);
 });
+
+test('insertRegistryEntry：同 id 已存在時整段替換、不產生重複條目', async () => {
+  const { insertRegistryEntry } = await import('../src/engine/case-publisher.js');
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/engine/case-registry.js', import.meta.url), 'utf8');
+  const entry = { id: 'case001', version: 2, title: '被美化的成績（改版）', path: 'src/data/case001.js', exportName: 'case001', description: '改版' };
+  const updated = insertRegistryEntry(source, entry);
+  assert.notEqual(updated, null);
+  const matches = updated.match(/id:\s*["']case001["']/g) || [];
+  assert.equal(matches.length, 1, 'case001 條目應僅一筆');
+  assert.ok(updated.includes('version: 2'), '版號應更新為 2');
+  assert.ok(!updated.includes('被美化的成績\',') || updated.includes('被美化的成績（改版）'), '舊標題應被替換');
+});

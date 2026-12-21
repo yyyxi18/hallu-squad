@@ -137,10 +137,20 @@ function updateRegistryFile(entry) {
     return { ok: true };
   } catch (error) {
     if (original !== null) {
-      try { writeFileSync(REGISTRY_FILE, original); } catch { /* 回滾失敗交由日誌呈现 */ }
+      try { writeFileSync(REGISTRY_FILE, original); } catch { /* 回滾失敗交由日誌顯示 */ }
     }
     return { ok: false, error: error.message || String(error) };
   }
+}
+
+/** 從磁碟重新載入註冊表條目（快取穿透）：發布後註冊表檔會被寫回，
+ * 若沿用靜態 import 的記憶體值，連續發布同一案件會拿到過期清單、
+ * 導致重複條目或版號不遞增。 */
+async function loadRegistryEntries() {
+  const url = new URL('./src/engine/case-registry.js', import.meta.url);
+  url.searchParams.set('t', String(Date.now()));
+  const mod = await import(url.href);
+  return mod.listCases();
 }
 
 /** 發布目前審閱會話的案件（POST /api/case-publish）。
@@ -151,10 +161,16 @@ async function casePublish(req, res) {
     sendJson(res, 400, { ok: false, error: '目前沒有審閱中的草稿，請先生成草稿' });
     return;
   }
-  const result = publishReviewedCase(reviewSession, {
-    existingEntries: listCases(),
+  // 同一審閱會話重發布＝同一案件改版（版號遞增、案件檔覆蓋）；
+  // 新會話（含 discard 後重建）則取下一个案件序號。
+  const publishOptions = {
+    existingEntries: await loadRegistryEntries(),
     baselineClaims: case001.claims.map((c) => c.text),
-  });
+  };
+  if (reviewSession.lastPublished && /^case\d{3}$/.test(reviewSession.lastPublished.id || '')) {
+    publishOptions.id = reviewSession.lastPublished.id;
+  }
+  const result = publishReviewedCase(reviewSession, publishOptions);
   if (!result.ok) {
     if (result.reason === 'review-incomplete') {
       // 區分「未完成審閱」與「R0 驗證錯誤」（審閱面板據此顯示不同錯誤清單）
@@ -170,6 +186,9 @@ async function casePublish(req, res) {
   }
   const registryResult = updateRegistryFile(result.entry);
   if (registryResult.ok) {
+    // 記錄本次發布，供同會話重發布時沿用同一案件 id（版號遞增）
+    reviewSession.lastPublished = { id: result.entry.id, version: result.entry.version };
+    saveReviewState(reviewSession);
     sendJson(res, 200, {
       ok: true,
       published: result.entry,

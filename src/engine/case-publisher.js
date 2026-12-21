@@ -96,8 +96,6 @@ export function insertRegistryEntry(source, entry) {
   const marker = 'export const CASE_REGISTRY = [';
   const markerIndex = source.indexOf(marker);
   if (markerIndex === -1) return null;
-  const insertAt = source.indexOf('\n', markerIndex);
-  if (insertAt === -1) return null;
   const entrySource = [
     '  {',
     `    id: ${JSON.stringify(entry.id)},`,
@@ -109,7 +107,39 @@ export function insertRegistryEntry(source, entry) {
     '  },',
     '',
   ].join('\n');
+  // 防御層：同一 id 已存在時以新條目整段替換舊條目（而非插入重複條目）。
+  // 正常流程下版號已由 publishReviewedCase 遞增，此處只確保註冊表不出現重複 id。
+  const replaced = replaceRegistryEntry(source, entry.id, entrySource);
+  if (replaced !== null) return replaced;
+  const insertAt = source.indexOf('\n', markerIndex);
+  if (insertAt === -1) return null;
   return source.slice(0, insertAt + 1) + entrySource + source.slice(insertAt + 1);
+}
+
+/** 若 source 中已有同 id 條目，整段替換為 newEntrySource；找不到回傳 null。
+ * 條目區塊型式：兩行縮排的 { … }, 且含 id: "xxx" 或 id: 'xxx'。 */
+function replaceRegistryEntry(source, id, newEntrySource) {
+  const idPattern = new RegExp(`id:\\s*["']${id}["']`);
+  const lines = source.split('\n');
+  let start = -1;
+  let end = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (!idPattern.test(lines[i])) continue;
+    // 往上找條目起點（僅含 { 的行）
+    for (let j = i; j >= 0; j--) {
+      if (lines[j].trim() === '{') { start = j; break; }
+    }
+    // 往下找條目終點（}, 或 }）
+    for (let k = i; k < lines.length; k++) {
+      const t = lines[k].trim();
+      if (t === '},' || t === '}') { end = k; break; }
+    }
+    break;
+  }
+  if (start === -1 || end === -1 || end < start) return null;
+  const head = lines.slice(0, start).join('\n');
+  const tail = lines.slice(end + 1).join('\n');
+  return head + '\n' + newEntrySource + tail;
 }
 
 /** 由案件資料推導註冊表條目的 description（可被 options.description 覆寫） */
