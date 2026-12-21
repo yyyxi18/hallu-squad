@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幻覺調查局 — 案件審閱面板（本機工具）</title>
+<style>
+  :root {
+    --bg: #14161c; --panel: #1e222b; --panel2: #262b36; --line: #3a4150;
+    --text: #e8eaf0; --muted: #9aa3b5; --accent: #6ea8fe;
+    --ok: #4caf7d; --warn: #e0a63f; --bad: #e05f5f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; font-size: 15px; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+  .badge.model { color: #9fd3a8; border-color: #3f6b4f; }
+  .badge.fallback { color: #e6c07b; border-color: #6b5a33; }
+  .badge.approved { color: #9fd3a8; border-color: #3f6b4f; }
+  .badge.rejected { color: #e8a1a1; border-color: #6b3f3f; }
+  .badge.pending { color: var(--muted); }
+  .badge.edited { color: #9ec5e8; border-color: #3f5a6b; }
+  main { display: flex; min-height: calc(100vh - 60px); }
+  #tree { width: 240px; min-width: 240px; border-right: 1px solid var(--line); background: var(--panel); padding: 10px; overflow-y: auto; }
+  #tree .group { font-size: 12px; color: var(--muted); margin: 12px 6px 4px; }
+  #tree button.item { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 1px solid transparent; color: var(--text); padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  #tree button.item:hover { background: var(--panel2); }
+  #tree button.item.selected { background: var(--panel2); border-color: var(--accent); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .dot.approved { background: var(--ok); }
+  .dot.rejected { background: var(--bad); }
+  .dot.pending { background: var(--muted); }
+  #content { flex: 1; padding: 18px 22px; overflow-y: auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+  label.field { display: block; margin: 10px 0 2px; font-size: 13px; color: var(--muted); }
+  textarea, input[type=text], input[type=number], select { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; font-size: 14px; }
+  textarea { min-height: 60px; resize: vertical; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 160px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; font-size: 14px; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { border-color: var(--ok); color: #bfe8cf; }
+  button.danger { border-color: var(--bad); color: #e8b4b4; }
+  button.link { background: none; border: none; color: var(--accent); text-decoration: underline; padding: 2px 4px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .opt { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 8px 0; background: var(--panel2); }
+  .opt .sugg { font-size: 12px; color: var(--warn); }
+  .chk { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 14px; }
+  details.orig { margin: 10px 0; border: 1px dashed var(--line); border-radius: 8px; padding: 8px 12px; }
+  details.orig summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre.orig-text { white-space: pre-wrap; word-break: break-word; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  #validation .err { color: #e8a1a1; font-size: 13px; margin: 3px 0; }
+  #validation .warn { color: #e6c07b; font-size: 13px; margin: 3px 0; }
+  #validation .okline { color: #9fd3a8; font-size: 13px; }
+  .notice { background: #2a2417; border: 1px solid #6b5a33; color: #e6c07b; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px; }
+  #startForm { max-width: 560px; margin: 40px auto; }
+  #toast { position: fixed; bottom: 18px; right: 18px; background: var(--panel2); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px; display: none; max-width: 420px; font-size: 14px; z-index: 10; }
+  .statusline { font-size: 13px; color: var(--muted); margin: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗂 案件審閱面板</h1>
+  <span id="topicLabel" class="hint" style="margin:0"></span>
+  <span id="sourceBadge"></span>
+  <span id="progressLabel" class="hint" style="margin:0"></span>
+  <span style="flex:1"></span>
+  <button id="publishBtn" class="primary" disabled>📦 發布案件</button>
+  <button id="newDraftBtn">🆕 新草稿</button>
+</header>
+<main>
+  <nav id="tree"></nav>
+  <section id="content">
+    <div id="startForm" class="card" style="display:none">
+      <h2>開始新的案件草稿</h2>
+      <p class="hint">輸入主題後由模型生成整案草稿（模型失敗時只給【待教師填寫】骨架）。生成後請逐項審閱：核准／改寫／剔除。所有機構、人名、文獻必為虛構。</p>
+      <label class="field" for="topicInput">案件主題（200 字以內）</label>
+      <textarea id="topicInput" placeholder="例：AI 健身教練根據穿戴裝置數據開出的運動處方報告"></textarea>
+      <div class="actions">
+        <button id="generateBtn" class="primary">生成草稿</button>
+      </div>
+      <p id="startNote" class="hint"></p>
+    </div>
+    <div id="reviewArea" style="display:none">
+      <div class="notice">⚠ 審閱鐵律：verdict（主張標記）與追問的正確選項由教師明確選定，模型建議僅供參考、不自動採信。所有機構、人名、文獻必為虛構。</div>
+      <div id="validation" class="card"></div>
+      <div id="cardArea"></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+'use strict';
+const VERDICT_LABELS = {
+  fabricated_source: '虛構來源',
+  unsupported: '來源不支持主張',
+  outdated: '資料過期',
+  leap: '推論跳躍',
+  cherry_pick: '片面選證',
+  supported: '有足夠支持',
+};
+const LOCATION_LABELS = { hub: '幻覺調查局', school: '智慧學園', archive: '中央資料庫' };
+const DECISION_LABELS = { adopt: '採用', conditional: '條件式採用', hold: '暫緩採用' };
+
+let S = null;            // 最新伺服器狀態 {session, progress, validation}
+let selectedPath = null;
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg, ms = 4000) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.display = 'none'; }, ms);
+}
+
+async function api(url, options) {
+  const res = await fetch(url, options);
+  let data = null;
+  try { data = await res.json(); } catch { /* 無 body */ }
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function refresh(keepSelection = true) {
+  S = await api('/api/review');
+  if (!keepSelection || !S.session || !S.progress.items.some((i) => i.path === selectedPath)) {
+    selectedPath = S.session ? S.progress.items[0]?.path ?? null : null;
+  }
+  render();
+}
+
+function statusOf(path) {
+  return S?.progress?.items.find((i) => i.path === path);
+}
+
+function render() {
+  const hasSession = !!(S && S.session);
+  $('#startForm').style.display = hasSession ? 'none' : 'block';
+  $('#reviewArea').style.display = hasSession ? 'block' : 'none';
+  $('#publishBtn').disabled = !(hasSession && S.progress.allDecided);
+  $('#newDraftBtn').style.display = hasSession ? '' : 'none';
+  if (!hasSession) { $('#topicLabel').textContent = ''; $('#sourceBadge').innerHTML = ''; $('#progressLabel').textContent = ''; return; }
+
+  const s = S.session;
+  $('#topicLabel').textContent = '主題：' + (s.topic || '（未提供）');
+  $('#sourceBadge').innerHTML = s.source === 'model'
+    ? '<span class="badge model">模型生成草稿</span>'
+    : '<span class="badge fallback">骨架模板（未生成內容）</span>';
+  const p = S.progress;
+  $('#progressLabel').textContent =
+    `已核准 ${p.approved}（改寫 ${p.approvedEdited}）／剔除 ${p.rejected}／待審 ${p.pending}／共 ${p.total}`;
+
+  renderValidation();
+  renderTree();
+  renderCard();
+}
+
+function renderValidation() {
+  const v = S.validation;
+  const box = $('#validation');
+  if (!v) { box.innerHTML = ''; return; }
+  const lines = [];
+  if (v.ok) lines.push('<div class="okline">✅ R0 驗證：無錯誤（' + v.warnings.length + ' 則警告，不擋發布）</div>');
+  else lines.push('<div class="err">❌ R0 驗證：' + v.errors.length + ' 個錯誤尚未排除</div>');
+  for (const e of v.errors) lines.push(`<div class="err">［錯誤］${esc(e.path)}：${esc(e.message)}</div>`);
+  for (const w of v.warnings) lines.push(`<div class="warn">［警告］${esc(w.path)}：${esc(w.message)}</div>`);
+  box.innerHTML = '<h2>驗證預覽（R0）</h2>' + lines.join('');
+}
+
+const GROUPS = [
+  { title: '案件資訊', kinds: ['title', 'client'] },
+  { title: '主張（claims）', kinds: ['claim'] },
+  { title: '文件（documents）', kinds: ['document'] },
+  { title: 'NPC', kinds: ['npc'] },
+  { title: '其他', kinds: ['hints', 'ending'] },
+];
+
+function renderTree() {
+  const tree = $('#tree');
+  let html = '';
+  for (const g of GROUPS) {
+    const items = S.progress.items.filter((i) => g.kinds.includes(i.kind));
+    if (!items.length) continue;
+    html += `<div class="group">${esc(g.title)}</div>`;
+    for (const item of items) {
+      const sel = item.path === selectedPath ? ' selected' : '';
+      html += `<button class="item${sel}" data-path="${esc(item.path)}">`
+        + `<span>${esc(item.label)}${item.edited ? ' ✏️' : ''}</span>`
+        + `<span class="dot ${item.status}" title="${item.status === 'approved' ? '已核准' : item.status === 'rejected' ? '已剔除' : '待審'}"></span>`
+        + '</button>';
+    }
+  }
+  tree.innerHTML = html;
+  tree.querySelectorAll('button.item').forEach((btn) => {
+    btn.addEventListener('click', () => { selectedPath = btn.dataset.path; render(); });
+  });
+}
+
+function itemData() {
+  const parsed = selectedPath.match(/^(title|client|hints|ending|claims\[(\d+)\]|documents\[(\d+)\]|npcs\[(\d+)\])$/);
+  if (!parsed) return null;
+  if (parsed[2] !== undefined) return S.session.draft.claims[Number(parsed[2])];
+  if (parsed[3] !== undefined) return S.session.draft.documents[Number(parsed[3])];
+  if (parsed[4] !== undefined) return S.session.draft.npcs[Number(parsed[4])];
+  return S.session.draft[parsed[1]];
+}
+
+function originalData() {
+  return S.session.originals?.[selectedPath];
+}
+
+function kindOf() {
+  return statusOf(selectedPath)?.kind;
+}
+
+function decisionBadge(path) {
+  const st = statusOf(path);
+  if (!st || st.status === 'pending') return '<span class="badge pending">⏳ 待審</span>';
+  if (st.status === 'rejected') return '<span class="badge rejected">❌ 已剔除</span>';
+  return st.edited
+    ? '<span class="badge approved">✅ 已核准（改寫）</span>'
+    : '<span class="badge approved">✅ 已核准</span>';
+}
+
+function origDetails() {
+  const orig = originalData();
+  if (!orig) return '';
+  return '<details class="orig"><summary>模型原稿（供對照）</summary><pre class="orig-text">' + esc(JSON.stringify(orig, null, 2)) + '</pre></details>';
+}
+
+// ===== 各類型審閱卡 =====
+
+function fieldLabel(text, forId) {
+  return `<label class="field" for="${forId}">${esc(text)}</label>`;
+}
+
+function renderTitleCard(item) {
+  return fieldLabel('案件標題（20 字以內）', 'f_title')
+    + `<input type="text" id="f_title" value="${esc(item)}" maxlength="40">`;
+}
+
+function renderClientCard(item) {
+  return [['name', '委託人姓名'], ['role', '身分／角色'], ['brief', '簡述（60–120 字）'], ['question', '面臨的決策問題']]
+    .map(([key, label]) => fieldLabel(label, 'f_' + key)
+      + (key === 'brief'
+        ? `<textarea id="f_${key}">${esc(item[key])}</textarea>`
+        : `<input type="text" id="f_${key}" value="${esc(item[key])}">`)).join('');
+}
+
+function docOptions(selectedIds) {
+  const docs = (S.session.draft.documents || []);
+  const rejectedDocs = new Set(S.progress.items.filter((i) => i.kind === 'document' && i.status === 'rejected').map((i) => i.path));
+  return docs.map((d, i) => {
+    if (rejectedDocs.has(`documents[${i}]`)) return '';
+    const checked = selectedIds.includes(d.id) ? ' checked' : '';
+    return `<label class="chk"><input type="checkbox" name="f_rel" value="${esc(d.id)}"${checked}> ${esc(d.id)}：${esc(d.title)}</label>`;
+  }).join('');
+}
+
+function renderClaimCard(item, index) {
+  const orig = originalData() || {};
+  const suggVerdict = orig.verdict && VERDICT_LABELS[orig.verdict]
+    ? `模型建議：${VERDICT_LABELS[orig.verdict]}（${orig.verdict}）` : '模型未給建議';
+  const verdictOptions = Object.entries(VERDICT_LABELS)
+    .map(([id, label]) => `<option value="${id}">${esc(label)}（${id}）</option>`)
+    .join('');
+  const fu = item.followUp || { q: '', options: [] };
+  const origOptions = (orig.followUp?.options) || [];
+  const optionsHtml = (fu.options || []).map((opt, j) => {
+    const sugg = origOptions[j]?.correct === true ? '<span class="sugg">⚠ 模型建議為正確（請自行確認）</span>' : '';
+    return `<div class="opt">
+      ${sugg}
+      ${fieldLabel(`選項 ${j + 1} 文字`, `f_opt${j}_text`)}<input type="text" id="f_opt${j}_text" value="${esc(opt.text)}">
+      ${fieldLabel('選項反饋', `f_opt${j}_feedback`)}<input type="text" id="f_opt${j}_feedback" value="${esc(opt.feedback)}">
+      <label class="chk"><input type="radio" name="f_correct" value="${j}"> 教師標記為正確選項（恰好一個）</label>
+    </div>`;
+  }).join('');
+  return `<div class="row">
+      <div>${fieldLabel('主張文字（報告中的一句）', 'f_text')}<textarea id="f_text">${esc(item.text)}</textarea></div>
+    </div>
+    ${fieldLabel('主張標記 verdict（' + suggVerdict + '）', 'f_verdict')}
+    <select id="f_verdict"><option value="">— 請教師明確選定 —</option>${verdictOptions}</select>
+    ${fieldLabel('教官解釋 explanation', 'f_explanation')}<textarea id="f_explanation">${esc(item.explanation)}</textarea>
+    ${fieldLabel('相關證據（勾選文件）')}
+    <div id="f_relevidence">${docOptions(item.relatedEvidence || [])}</div>
+    ${fieldLabel('教官追問 followUp.q', 'f_fuq')}<input type="text" id="f_fuq" value="${esc(fu.q)}">
+    ${fieldLabel('追問選項（至少兩項，其中恰好一個正確，由教師標記）')}
+    ${optionsHtml}`;
+}
+
+function collectClaim(index) {
+  const verdict = $('#f_verdict').value;
+  const rel = [...document.querySelectorAll('input[name=f_rel]:checked')].map((el) => el.value);
+  const optEls = [...document.querySelectorAll('.opt')];
+  const correctIdx = [...document.querySelectorAll('input[name=f_correct]')].findIndex((r) => r.checked);
+  const options = optEls.map((_, j) => ({
+    text: $(`#f_opt${j}_text`).value.trim(),
+    correct: j === correctIdx,
+    feedback: $(`#f_opt${j}_feedback`).value.trim(),
+  }));
+  return {
+    ...S.session.draft.claims[index],
+    text: $('#f_text').value.trim(),
+    verdict,
+    explanation: $('#f_explanation').value.trim(),
+    relatedEvidence: rel,
+    followUp: { q: $('#f_fuq').value.trim(), options },
+  };
+}
+
+function renderDocumentCard(item) {
+  const locOptions = Object.entries(LOCATION_LABELS)
+    .map(([id, label]) => `<option value="${id}"${item.location === id ? ' selected' : ''}>${esc(label)}（${id}）</option>`)
+    .join('');
+  return `<div class="row">
+      <div>${fieldLabel('文件標題', 'f_title')}<input type="text" id="f_title" value="${esc(item.title)}"></div>
+      <div>${fieldLabel('來源（發布機構，虛構）', 'f_source')}<input type="text" id="f_source" value="${esc(item.source)}"></div>
+    </div>
+    <div class="row">
+      <div>${fieldLabel('日期（YYYY-MM）', 'f_date')}<input type="text" id="f_date" value="${esc(item.date)}"></div>
+      <div>${fieldLabel('存放場景', 'f_location')}<select id="f_location"><option value="">— 請選定 —</option>${locOptions}</select></div>
+    </div>
+    ${fieldLabel('文件內文', 'f_body')}<textarea id="f_body">${esc(item.body)}</textarea>
+    ${fieldLabel('備註（可選）', 'f_note')}<input type="text" id="f_note" value="${esc(item.note || '')}">`;
+}
+
+function collectDocument(index) {
+  return {
+    ...S.session.draft.documents[index],
+    title: $('#f_title').value.trim(),
+    source: $('#f_source').value.trim(),
+    date: $('#f_date').value.trim(),
+    location: $('#f_location').value,
+    body: $('#f_body').value.trim(),
+    note: $('#f_note').value.trim(),
+  };
+}
+
+function renderNpcCard(item, index) {
+  const sceneOptions = Object.entries(LOCATION_LABELS)
+    .map(([id, label]) => `<option value="${id}"${item.scene === id ? ' selected' : ''}>${esc(label)}（${id}）</option>`)
+    .join('');
+  const docIdOptions = (S.session.draft.documents || [])
+    .map((d) => `<option value="${esc(d.id)}">${esc(d.id)}：${esc(d.title)}</option>`).join('');
+  const dialogues = (item.dialogues || []).map((dlg, j) => {
+    const origDlg = (originalData()?.dialogues || [])[j] || {};
+    const sugg = origDlg.givesDocument ? ` <span class="sugg" style="color:var(--warn);font-size:12px">模型建議給出 ${esc(origDlg.givesDocument)}</span>` : '';
+    return `<div class="opt">
+      ${fieldLabel(`對話 ${j + 1}：玩家選項 prompt`, `f_dlg${j}_prompt`)}<input type="text" id="f_dlg${j}_prompt" value="${esc(dlg.prompt)}">
+      ${fieldLabel('回覆 reply', `f_dlg${j}_reply`)}<textarea id="f_dlg${j}_reply">${esc(dlg.reply)}</textarea>
+      <div class="row">
+        <div>${fieldLabel('給予文件 givesDocument（可選）' + sugg, `f_dlg${j}_doc`)}
+          <select id="f_dlg${j}_doc"><option value="">（不給文件）</option>${docIdOptions.replace(`value="${esc(dlg.givesDocument || '')}"`, `value="${esc(dlg.givesDocument || '')}" selected`)}</select></div>
+        <div>${fieldLabel('給予線索 givesClue（可選）', `f_dlg${j}_clue`)}<input type="text" id="f_dlg${j}_clue" value="${esc(dlg.givesClue || '')}"></div>
+        <div>${fieldLabel('是否僅限一次')}<label class="chk"><input type="checkbox" id="f_dlg${j}_once"${dlg.once ? ' checked' : ''}> once</label></div>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="row">
+      <div>${fieldLabel('姓名', 'f_name')}<input type="text" id="f_name" value="${esc(item.name)}"></div>
+      <div>${fieldLabel('身分／角色', 'f_role')}<input type="text" id="f_role" value="${esc(item.role)}"></div>
+      <div>${fieldLabel('所屬場景', 'f_scene')}<select id="f_scene"><option value="">— 請選定 —</option>${sceneOptions}</select></div>
+    </div>
+    ${fieldLabel('打招呼詞 greeting', 'f_greeting')}<textarea id="f_greeting">${esc(item.greeting)}</textarea>
+    ${fieldLabel('對話節點')}${dialogues}`;
+}
+
+function collectNpc(index) {
+  const npc = S.session.draft.npcs[index];
+  const dialogues = (npc.dialogues || []).map((dlg, j) => {
+    const out = {
+      ...dlg,
+      prompt: $(`#f_dlg${j}_prompt`).value.trim(),
+      reply: $(`#f_dlg${j}_reply`).value.trim(),
+    };
+    const gives = $(`#f_dlg${j}_doc`).value;
+    if (gives) out.givesDocument = gives; else delete out.givesDocument;
+    const clue = $(`#f_dlg${j}_clue`).value.trim();
+    if (clue) out.givesClue = clue; else delete out.givesClue;
+    if ($(`#f_dlg${j}_once`).checked) out.once = true; else delete out.once;
+    return out;
+  });
+  return { ...npc, name: $('#f_name').value.trim(), role: $('#f_role').value.trim(), scene: $('#f_scene').value, greeting: $('#f_greeting').value.trim(), dialogues };
+}
+
+function renderHintsCard(item) {
+  return (item || []).map((h, j) => fieldLabel(`提示 ${j + 1}`, `f_hint${j}`)
+    + `<input type="text" id="f_hint${j}" value="${esc(h)}">`).join('');
+}
+
+function collectHints() {
+  const inputs = [...document.querySelectorAll('input[id^=f_hint]')];
+  return inputs.map((el) => el.value.trim()).filter(Boolean);
+}
+
+function renderEndingCard(item) {
+  const orig = originalData() || {};
+  const sugg = orig.ideal?.decision && DECISION_LABELS[orig.ideal.decision]
+    ? `模型建議：${DECISION_LABELS[orig.ideal.decision]}` : '模型未給建議';
+  const decOptions = Object.entries(DECISION_LABELS)
+    .map(([id, label]) => `<option value="${id}">${esc(label)}（${id}）</option>`)
+    .join('');
+  return ['adopt', 'conditional', 'hold'].map((key) =>
+    fieldLabel(`結局文字：${DECISION_LABELS[key]}`, 'f_' + key)
+    + `<textarea id="f_${key}">${esc(item[key]?.text || '')}</textarea>`).join('')
+    + `<div class="row">
+      <div>${fieldLabel('最佳結局決策（' + sugg + '，請教師明確選定）', 'f_decision')}
+        <select id="f_decision"><option value="">— 請教師明確選定 —</option>${decOptions}</select></div>
+      <div>${fieldLabel('最佳結局最低正確率（0–1）', 'f_accuracy')}
+        <input type="number" id="f_accuracy" step="0.05" min="0" max="1" value="${esc(item.ideal?.minAccuracy ?? 0.7)}"></div>
+    </div>`;
+}
+
+function collectEnding() {
+  return {
+    adopt: { text: $('#f_adopt').value.trim() },
+    conditional: { text: $('#f_conditional').value.trim() },
+    hold: { text: $('#f_hold').value.trim() },
+    ideal: {
+      decision: $('#f_decision').value,
+      minAccuracy: Number($('#f_accuracy').value),
+    },
+  };
+}
+
+// ===== 審閱卡 =====
+
+function renderCard() {
+  const area = $('#cardArea');
+  if (!selectedPath) { area.innerHTML = '<div class="card">請從左側選擇項目。</div>'; return; }
+  const kind = kindOf();
+  const item = itemData();
+  if (item === undefined) { area.innerHTML = '<div class="card">找不到項目。</div>'; return; }
+  const st = statusOf(selectedPath);
+  const canReject = ['claim', 'document', 'npc'].includes(kind);
+  const m = selectedPath.match(/^(claims|documents|npcs)\[(\d+)\]$/);
+  const index = m ? Number(m[2]) : -1;
+
+  let body = '';
+  if (kind === 'title') body = renderTitleCard(item);
+  else if (kind === 'client') body = renderClientCard(item);
+  else if (kind === 'claim') body = renderClaimCard(item, index);
+  else if (kind === 'document') body = renderDocumentCard(item);
+  else if (kind === 'npc') body = renderNpcCard(item, index);
+  else if (kind === 'hints') body = renderHintsCard(item);
+  else if (kind === 'ending') body = renderEndingCard(item);
+
+  const decided = st && st.status !== 'pending';
+  area.innerHTML = `<div class="card">
+    <h2>${esc(st?.label || selectedPath)}　${decisionBadge(selectedPath)}</h2>
+    <p class="hint">路徑：${esc(selectedPath)}。改寫後按「核准」即記錄為「改寫並核准」，模型原稿保留供對照。</p>
+    ${origDetails()}
+    <div id="formArea">${body}</div>
+    <div class="actions">
+      <button id="approveBtn" class="primary">✅ 核准${decided ? '（重新核准）' : ''}</button>
+      ${canReject ? `<button id="rejectBtn" class="danger">❌ 剔除</button>` : ''}
+      <button id="regenBtn">↻ 再生此項</button>
+      ${decided ? '<button id="resetBtn">↩ 重設決策</button>' : ''}
+    </div>
+    <p id="cardMsg" class="hint"></p>
+  </div>`;
+
+  $('#approveBtn').addEventListener('click', () => approveCurrent());
+  const rejectBtn = $('#rejectBtn');
+  if (rejectBtn) rejectBtn.addEventListener('click', () => act({ path: selectedPath, action: 'reject' }, '已剔除'));
+  $('#regenBtn').addEventListener('click', () => regenerateItem());
+  const resetBtn = $('#resetBtn');
+  if (resetBtn) resetBtn.addEventListener('click', () => act({ path: selectedPath, action: 'reset' }, '已重設決策'));
+}
+
+function collectCurrent() {
+  const kind = kindOf();
+  const m = selectedPath.match(/^(claims|documents|npcs)\[(\d+)\]$/);
+  const index = m ? Number(m[2]) : -1;
+  if (kind === 'title') return $('#f_title').value.trim();
+  if (kind === 'client') {
+    return {
+      name: $('#f_name').value.trim(), role: $('#f_role').value.trim(),
+      brief: $('#f_brief').value.trim(), question: $('#f_question').value.trim(),
+    };
+  }
+  if (kind === 'claim') return collectClaim(index);
+  if (kind === 'document') return collectDocument(index);
+  if (kind === 'npc') return collectNpc(index);
+  if (kind === 'hints') return collectHints();
+  if (kind === 'ending') return collectEnding();
+  return undefined;
+}
+
+async function approveCurrent() {
+  try {
+    await act({ path: selectedPath, action: 'approve', fields: collectCurrent() }, '已核准');
+  } catch (error) {
+    $('#cardMsg').textContent = error.message;
+  }
+}
+
+async function regenerateItem() {
+  const btn = $('#regenBtn');
+  btn.disabled = true;
+  $('#cardMsg').textContent = '再生中（模型約需 10–60 秒）…';
+  try {
+    const data = await api('/api/case-draft-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: S.session.topic, item: selectedPath }),
+    });
+    if (data.ok === false) {
+      $('#cardMsg').textContent = data.note || '無法再生';
+      toast(data.note || '再生失敗');
+      return;
+    }
+    toast('已再生 ' + selectedPath + '，請重新審閱');
+    await refresh(false);
+  } catch (error) {
+    $('#cardMsg').textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function act(payload, okMsg) {
+  try {
+    const data = await api('/api/case-review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    S = data;
+    render();
+    toast(okMsg + '（' + selectedPath + '）');
+  } catch (error) {
+    toast('❌ ' + error.message, 6000);
+    throw error;
+  }
+}
+
+// ===== 頂部按鈕 =====
+
+$('#generateBtn').addEventListener('click', async () => {
+  const topic = $('#topicInput').value.trim();
+  if (!topic) { $('#startNote').textContent = '請輸入主題'; return; }
+  const btn = $('#generateBtn');
+  btn.disabled = true;
+  $('#startNote').textContent = '生成中（模型約需 30–150 秒）…';
+  try {
+    await api('/api/case-draft-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic }),
+    });
+    await refresh(false);
+    toast('草稿已生成，請逐項審閱');
+  } catch (error) {
+    $('#startNote').textContent = '❌ ' + error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#newDraftBtn').addEventListener('click', async () => {
+  if (!confirm('確定要放棄目前審閱進度、開始新草稿？（審閱狀態將被覆蓋）')) return;
+  const topic = prompt('新案件主題（200 字以內）：');
+  if (!topic || !topic.trim()) return;
+  try {
+    await api('/api/case-draft-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: topic.trim(), discard: true }),
+    });
+    await refresh(false);
+    toast('新草稿已生成');
+  } catch (error) {
+    toast('❌ ' + error.message, 6000);
+  }
+});
+
+$('#publishBtn').addEventListener('click', () => {
+  const v = S.validation;
+  const lines = [];
+  if (v?.ok) lines.push('R0 驗證：通過（' + v.warnings.length + ' 則警告）');
+  else lines.push('R0 驗證：仍有 ' + (v?.errors.length ?? '?') + ' 個錯誤');
+  alert(lines.join('\n') + '\n\n發布與案件檔寫入（src/data/cases/＋註冊表）為 R3 功能，尚未實作。\n目前審閱狀態已存 tmp/review-state.json。');
+});
+
+refresh().catch((error) => {
+  document.body.insertAdjacentHTML('beforeend',
+    `<div class="notice" style="margin:20px">無法連接伺服器：${esc(error.message)}。請確認已執行 node server.mjs。</div>`);
+});
+</script>
+</body>
+</html>

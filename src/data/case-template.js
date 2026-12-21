@@ -222,3 +222,123 @@ export function assembleCaseDraft(parsed, topic = '') {
   draft.scoring = { ...CASE_DEFAULT_SCORING };
   return draft;
 }
+
+// ===== 逐項再生（R2）用的單項淨化函式 =====
+// 與 assembleCaseDraft 同一套字數／常數／參照過濾規則，但只處理單一項目，
+// id 由呼叫端（server.mjs）指定、文件 id 參照以「當前草稿」的文件集合過濾。
+
+/** 淨化標題：回傳字串（可能為空字串，由審閱面板要求教師填寫） */
+export function sanitizeTitleInput(parsed) {
+  const obj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+  return title.slice(0, 40);
+}
+
+/** 淨化 client 區塊 */
+export function sanitizeClientInput(parsed) {
+  const obj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  return {
+    name: str(obj.name, 40) || CASE_TODO,
+    role: str(obj.role, 40) || CASE_TODO,
+    brief: str(obj.brief, 400) || CASE_TODO,
+    question: str(obj.question, 120) || CASE_TODO,
+  };
+}
+
+/** 淨化單條 claim；id 由呼叫端指定，relatedEvidence 只保留 ctx.docIds 內的 id */
+export function sanitizeClaimInput(parsed, { id = '', docIds = new Set() } = {}) {
+  const claim = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  const fu = claim.followUp && typeof claim.followUp === 'object' ? claim.followUp : {};
+  const options = Array.isArray(fu.options)
+    ? fu.options.slice(0, 4).map((o) => {
+      const opt = o && typeof o === 'object' ? o : {};
+      return { text: str(opt.text, 160), correct: opt.correct === true, feedback: str(opt.feedback, 200) };
+    })
+    : [];
+  return {
+    id,
+    status: 'draft',
+    text: str(claim.text, 300) || CASE_TODO,
+    verdict: VERDICT_IDS.includes(claim.verdict) ? claim.verdict : '',
+    explanation: str(claim.explanation, 300),
+    relatedEvidence: Array.isArray(claim.relatedEvidence)
+      ? [...new Set(claim.relatedEvidence.filter((d) => typeof d === 'string' && docIds.has(d)))]
+      : [],
+    followUp: { q: str(fu.q, 160), options },
+  };
+}
+
+/** 淨化單份文件 */
+export function sanitizeDocumentInput(parsed, { id = '' } = {}) {
+  const doc = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  return {
+    id,
+    status: 'draft',
+    title: str(doc.title, 80) || CASE_TODO,
+    source: str(doc.source, 80) || CASE_TODO,
+    date: str(doc.date, 20),
+    location: LOCATIONS.includes(doc.location) ? doc.location : '',
+    body: str(doc.body, 800) || CASE_TODO,
+    note: str(doc.note, 200),
+  };
+}
+
+/** 淨化單個 NPC（含對話）；givesDocument 只保留 ctx.docIds 內的 id */
+export function sanitizeNpcInput(parsed, { id = '', docIds = new Set() } = {}) {
+  const npc = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  const dialogues = Array.isArray(npc.dialogues)
+    ? npc.dialogues.slice(0, 6).map((dlg, j) => {
+      const d = dlg && typeof dlg === 'object' ? dlg : {};
+      const out = {
+        id: `${id}d${j + 1}`,
+        status: 'draft',
+        prompt: str(d.prompt, 160) || CASE_TODO,
+        reply: str(d.reply, 400) || CASE_TODO,
+      };
+      const gives = str(d.givesDocument, 20);
+      if (gives && docIds.has(gives)) out.givesDocument = gives;
+      const clue = str(d.givesClue, 200);
+      if (clue) out.givesClue = clue;
+      if (d.once === true) out.once = true;
+      return out;
+    })
+    : [];
+  return {
+    id,
+    status: 'draft',
+    name: str(npc.name, 40) || CASE_TODO,
+    role: str(npc.role, 60) || CASE_TODO,
+    scene: LOCATIONS.includes(npc.scene) ? npc.scene : '',
+    greeting: str(npc.greeting, 300) || CASE_TODO,
+    dialogues: dialogues.length
+      ? dialogues
+      : [{ id: `${id}d1`, status: 'draft', prompt: CASE_TODO, reply: CASE_TODO, once: true }],
+  };
+}
+
+/** 淨化結局區塊 */
+export function sanitizeEndingInput(parsed) {
+  const ending = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  const part = (key) => str(ending[key]?.text, 400) || CASE_TODO;
+  const ideal = ending.ideal && typeof ending.ideal === 'object' ? ending.ideal : {};
+  return {
+    adopt: { text: part('adopt') },
+    conditional: { text: part('conditional') },
+    hold: { text: part('hold') },
+    ideal: {
+      decision: DECISION_IDS.includes(ideal.decision) ? ideal.decision : '',
+      minAccuracy: typeof ideal.minAccuracy === 'number' && ideal.minAccuracy >= 0 && ideal.minAccuracy <= 1
+        ? ideal.minAccuracy
+        : 0.7,
+    },
+  };
+}
+
+/** 淨化提示陣列（最多 5 條） */
+export function sanitizeHintsInput(parsed) {
+  const obj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  const hints = Array.isArray(obj.hints)
+    ? obj.hints.map((h) => str(h, 200)).filter(Boolean).slice(0, 5)
+    : [];
+  return hints.length ? hints : [CASE_TODO, CASE_TODO, CASE_TODO];
+}

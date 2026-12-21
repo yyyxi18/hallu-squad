@@ -1,14 +1,23 @@
 import { readFile } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
 import { VERDICTS } from './src/engine/state.js';
 import { case001 } from './src/data/case001.js';
 import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions } from './src/data/interview.js';
 import { REPORT_PERSONA, buildTemplateReport } from './src/data/report.js';
-import { CASE_DRAFT_PERSONA, buildCaseTemplate, assembleCaseDraft } from './src/data/case-template.js';
+import {
+  CASE_DRAFT_PERSONA, buildCaseTemplate, assembleCaseDraft,
+  sanitizeTitleInput, sanitizeClientInput, sanitizeClaimInput, sanitizeDocumentInput,
+  sanitizeNpcInput, sanitizeEndingInput, sanitizeHintsInput,
+} from './src/data/case-template.js';
 import { validateCase } from './src/engine/case-validator.js';
+import {
+  createReviewSession, decide, reviewProgress, assembleReviewedCase,
+  parseItemPath, setDraftItem, listItems,
+} from './src/engine/review-state.js';
 
 try {
   loadEnvFile(fileURLToPath(new URL('.env', import.meta.url)));
@@ -32,6 +41,41 @@ const mimeTypes = {
   css: 'text/css; charset=utf-8',
   webp: 'image/webp',
 };
+
+// ===== 審閱狀態持久化（R2，設計稿 §9 拍板：寫 tmp/review-state.json，已 gitignore）=====
+const REVIEW_STATE_FILE = fileURLToPath(new URL('tmp/review-state.json', import.meta.url));
+
+function loadReviewState() {
+  try {
+    const data = JSON.parse(readFileSync(REVIEW_STATE_FILE, 'utf8'));
+    // 只接受本工具寫出的結構；損壞時忽略、重新開始
+    if (data && data.version === 1 && data.draft && typeof data.draft === 'object'
+      && data.decisions && typeof data.decisions === 'object') {
+      return data;
+    }
+  } catch { /* 無存檔或讀取失敗：從無審閱會話開始 */ }
+  return null;
+}
+
+function saveReviewState(session) {
+  try {
+    mkdirSync(dirname(REVIEW_STATE_FILE), { recursive: true });
+    writeFileSync(REVIEW_STATE_FILE, JSON.stringify(session, null, 2));
+  } catch (error) {
+    console.error(`[review] 審閱狀態存盤失敗：${error.message}`);
+  }
+}
+
+let reviewSession = loadReviewState();
+
+/** 審閱預覽驗證：對「審閱後案件」跑 R0 驗證器（警告不擋、列表呈現給教師） */
+function reviewValidation() {
+  if (!reviewSession) return null;
+  const report = validateCase(assembleReviewedCase(reviewSession), {
+    baselineClaims: case001.claims.map((c) => c.text),
+  });
+  return { ok: report.ok, errors: report.errors, warnings: report.warnings };
+}
 
 function sendJson(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -449,12 +493,140 @@ async function reportGenerate(req, res) {
   sendJson(res, 200, { report, source, ...(note ? { note } : {}) });
 }
 
-// ===== 案件草稿生成（教師審閱機制 R1）=====
-// 無狀態端點：只回傳草稿 JSON，不寫檔、不進遊戲載入路徑。
+// ===== 案件草稿生成（教師審閱機制 R1）＋單項再生（R2）=====
+// 生成端點不進遊戲載入路徑。R2：整案生成後建立審閱會話（存 tmp/review-state.json）；
+// 帶 item 參數時只再生單一項目（設計稿 §3.1：逐項再生於 R2 交付）。
 // 模型路徑：產生結構完整的草稿（逐項標記 status: "draft"，verdict 等僅為建議，
 // 需教師在審閱面板明確選定才算核准）；模型失敗或未設定：只回骨架模板（【待教師填寫】佔位），
 // 不生成「看似有據」的內容。scoring 權重一律採模板預設值，模型不得更動。
 const CASE_DRAFT_MAX_TOPIC = 200;
+
+/** 單項再生的系統提示：只生成一個欄位項目；失敗不降模板（骨架模板無逐項內容） */
+const CASE_ITEM_PERSONA =
+  '你是《幻覺調查局》的案件設計師。教師正在審閱一份案件草稿，請只重新生成指定的單一項目。'
+  + '所有機構、人名、文獻必為虛構；一律用繁體中文；只輸出一個 JSON 物件，不要其他文字、不要包 markdown 碼。';
+
+function buildCaseItemPrompt(kind, index, session) {
+  const draft = session.draft;
+  const docLines = (draft.documents || []).map((d) => `${d.id}：${d.title}`).join('；') || '（尚無文件）';
+  const claimLines = (draft.claims || []).map((c) => `${c.id}：${c.text}`).join('；') || '（尚無主張）';
+  const header = [
+    '案件主題：' + (session.topic || draft.title || '（未提供）'),
+    '目前草稿的文件：' + docLines,
+    '目前草稿的主張：' + claimLines,
+    '',
+  ];
+  const common = '規則：所有機構、人名、文獻必為虛構；不得引用既有案件；一律繁體中文；只輸出 JSON 物件。';
+  if (kind === 'title') {
+    return header.concat(['請產生案件標題（20 字以內）。輸出格式：{"title":"…"}。', common]).join('\n');
+  }
+  if (kind === 'client') {
+    return header.concat([
+      '請產生委託人。輸出格式：{"client":{"name":"…","role":"…","brief":"60–120 字委託人簡述","question":"委託人面臨的決策問題"}}。',
+      common,
+    ]).join('\n');
+  }
+  if (kind === 'claim') {
+    return header.concat([
+      `請重新生成第 ${index + 1} 條主張（不要與上方現有主張重複）。輸出格式：`,
+      '{"claim":{"text":"報告中的一句主張，40 字以內","verdict":"六種之一（建議值，教師會審閱）：fabricated_source、unsupported、outdated、leap、cherry_pick、supported","explanation":"50 字以內","relatedEvidence":["文件 id，需從上方文件選"],"followUp":{"q":"20 字以內","options":[{"text":"30 字以內","correct":true,"feedback":"40 字以內"},{"text":"30 字以內","correct":false,"feedback":"40 字以內"}]}}}',
+      common,
+    ]).join('\n');
+  }
+  if (kind === 'document') {
+    return header.concat([
+      `請重新生成第 ${index + 1} 份文件（要能支持或反駁上方某條主張，或提供線索）。輸出格式：`,
+      '{"document":{"title":"…","source":"發布機構（虛構）","date":"YYYY-MM","location":"hub、school、archive 之一","body":"40–120 字","note":"可選，30 字以內"}}',
+      common,
+    ]).join('\n');
+  }
+  if (kind === 'npc') {
+    return header.concat([
+      `請重新生成第 ${index + 1} 位 NPC。輸出格式：`,
+      '{"npc":{"name":"…","role":"…","scene":"hub、school、archive 之一","greeting":"40 字以內","dialogues":[{"prompt":"25 字以內","reply":"80 字以內","givesDocument":"可選，文件 id","givesClue":"可選，30 字以內"}]}}，2–3 則對話',
+      common,
+    ]).join('\n');
+  }
+  if (kind === 'hints') {
+    return header.concat([
+      '請產生 3 則教官提示（各 30 字以內，引導查證方向、不透露答案）。輸出格式：{"hints":["…","…","…"]}。',
+      common,
+    ]).join('\n');
+  }
+  return header.concat([
+    '請產生結局文字。輸出格式：{"ending":{"adopt":{"text":"80 字以內"},"conditional":{"text":"…"},"hold":{"text":"…"},"ideal":{"decision":"adopt、conditional、hold 之一","minAccuracy":0.7}}}',
+    common,
+  ]).join('\n');
+}
+
+/** 取得草稿中某路徑的項目（再生回應用） */
+function getDraftItemAt(session, path) {
+  const parsed = parseItemPath(path);
+  if (!parsed) return undefined;
+  if (parsed.index >= 0) {
+    const arr = session.draft[parsed.kind + 's'];
+    return Array.isArray(arr) ? structuredClone(arr[parsed.index]) : undefined;
+  }
+  return structuredClone(session.draft[parsed.kind]);
+}
+
+/** 把模型輸出的單項 JSON 套回草稿；回傳 {ok, error?, path?} */
+function applyRegeneratedItem(session, kind, index, parsed) {
+  const draft = session.draft;
+  const docIds = new Set((draft.documents || []).map((d) => d.id));
+  const path = index >= 0 ? `${kind}s[${index}]` : kind;
+  let value;
+  if (kind === 'title') value = sanitizeTitleInput(parsed);
+  else if (kind === 'client') value = sanitizeClientInput(parsed.client ?? parsed);
+  else if (kind === 'claim') value = sanitizeClaimInput(parsed.claim ?? parsed, { id: draft.claims[index]?.id || `c${index + 1}`, docIds });
+  else if (kind === 'document') value = sanitizeDocumentInput(parsed.document ?? parsed, { id: draft.documents[index]?.id || `d${index + 1}` });
+  else if (kind === 'npc') value = sanitizeNpcInput(parsed.npc ?? parsed, { id: draft.npcs[index]?.id || `n${index + 1}`, docIds });
+  else if (kind === 'hints') value = sanitizeHintsInput(parsed);
+  else if (kind === 'ending') value = sanitizeEndingInput(parsed.ending ?? parsed);
+  else return { ok: false, error: `未知的項目類型：${kind}` };
+  if (!setDraftItem(draft, path, value)) return { ok: false, error: `無法寫回項目：${path}` };
+  // 再生後該項的審閱決策重設（重新審）
+  delete session.decisions[path];
+  session.updatedAt = new Date().toISOString();
+  return { ok: true, path };
+}
+
+async function caseItemRegenerate(res, kind, index) {
+  if (!reviewSession) {
+    sendJson(res, 400, { error: '目前沒有審閱中的草稿，請先生成草稿' });
+    return;
+  }
+  if (!endpoint) {
+    sendJson(res, 200, { ok: false, note: '未設定模型服務，無法單項再生（骨架模板不含逐項內容，請教師自行填寫）。' });
+    return;
+  }
+  try {
+    const text = await chatCompletion(
+      [
+        { role: 'system', content: CASE_ITEM_PERSONA },
+        { role: 'user', content: buildCaseItemPrompt(kind, index, reviewSession) },
+      ],
+      { maxTokens: 6000, temperature: 0.8, timeoutMs: 60000 }
+    );
+    const parsed = parseCaseDraftJson(text);
+    const result = applyRegeneratedItem(reviewSession, kind, index, parsed);
+    if (!result.ok) {
+      sendJson(res, 400, { error: result.error });
+      return;
+    }
+    saveReviewState(reviewSession);
+    sendJson(res, 200, {
+      ok: true,
+      path: result.path,
+      item: getDraftItemAt(reviewSession, result.path),
+      progress: reviewProgress(reviewSession),
+      validation: reviewValidation(),
+    });
+  } catch (error) {
+    logModelIssue('case-item-regenerate', error);
+    sendJson(res, 200, { ok: false, note: '模型呼叫失敗，該項目保留原狀（審閱決策未變動）。' });
+  }
+}
 
 function buildCaseDraftPrompt(topic) {
   return [
@@ -533,6 +705,24 @@ async function caseDraftGenerate(req, res) {
     return;
   }
 
+  // R2：item 參數＝單項再生（設計稿 §3.1：剔除後只重生該項）
+  const item = typeof payload?.item === 'string' ? payload.item.trim() : '';
+  if (item) {
+    const parsedPath = parseItemPath(item);
+    if (!parsedPath) {
+      sendJson(res, 400, { error: 'item 不是有效的項目路徑（例：claims[0]、documents[1]、npcs[2]、title、client、hints、ending）' });
+      return;
+    }
+    await caseItemRegenerate(res, parsedPath.kind, parsedPath.index);
+    return;
+  }
+
+  // 已有審閱決策時，整案重生成需明確 discard，避免誤覆蓋教師進度
+  if (reviewSession && Object.keys(reviewSession.decisions).length > 0 && payload?.discard !== true) {
+    sendJson(res, 409, { error: '已有審閱中的草稿且記錄了審閱決策。請指定 item 再生單項，或設 discard: true 以新草稿取代。' });
+    return;
+  }
+
   // 草稿產出時間較長（整案 JSON），逾時放寬到 150 秒；失敗一律降為骨架模板，不報 5xx。
   // 實測（2026-12-22）：推理型模型會把 token 用在內部推理；8000 tokens／60 秒不夠，
   // 12000 tokens 仍會把整案 JSON 寫到一半被截斷；故提高到 16000 tokens／150 秒，
@@ -562,14 +752,69 @@ async function caseDraftGenerate(req, res) {
     if (!note) note = '未設定模型服務，回傳骨架模板（【待教師填寫】佔位，未生成內容）。';
   }
 
-  const response = { draft, source, ...(note ? { note } : {}) };
+  // R2：建立審閱會話並存盤（tmp/review-state.json，設計稿 §9）
+  reviewSession = createReviewSession(draft, { topic, source, note });
+  saveReviewState(reviewSession);
+
+  const response = {
+    draft: reviewSession.draft,
+    source,
+    ...(note ? { note } : {}),
+    progress: reviewProgress(reviewSession),
+  };
   // 模型路徑附帶 R0 驗證器預檢結果，讓審閱面板直接看到草稿還缺什麼；
   // 骨架模板不附（佔位本來就會報結構錯誤，沒有參考價值）。
   if (source === 'model') {
-    const report = validateCase(draft, { baselineClaims: case001.claims.map((c) => c.text) });
-    response.validation = { ok: report.ok, errors: report.errors, warnings: report.warnings };
+    response.validation = reviewValidation();
   }
   sendJson(res, 200, response);
+}
+
+// ===== 審閱面板 API（R2）=====
+// 審閱狀態存伺服器記憶體＋tmp/review-state.json；單機單人使用（設計稿 §4.2）。
+
+function reviewStateResponse(extra = {}) {
+  return {
+    ...(reviewSession
+      ? { session: reviewSession, progress: reviewProgress(reviewSession), validation: reviewValidation() }
+      : { session: null }),
+    ...extra,
+  };
+}
+
+async function caseReview(req, res) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    sendJson(res, 415, { error: '請使用 JSON 格式' });
+    return;
+  }
+  let payload;
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 65536) {
+        sendJson(res, 413, { error: '審閱請求過大' });
+        return;
+      }
+    }
+    payload = JSON.parse(body);
+  } catch {
+    sendJson(res, 400, { error: '無法讀取審閱請求' });
+    return;
+  }
+  if (!reviewSession) {
+    sendJson(res, 400, { error: '目前沒有審閱中的草稿，請先生成草稿' });
+    return;
+  }
+  const itemPath = typeof payload?.path === 'string' ? payload.path : '';
+  const action = typeof payload?.action === 'string' ? payload.action : '';
+  const result = decide(reviewSession, itemPath, action, payload?.fields);
+  if (!result.ok) {
+    sendJson(res, 400, { error: result.error });
+    return;
+  }
+  saveReviewState(reviewSession);
+  sendJson(res, 200, reviewStateResponse({ ok: true }));
 }
 
 const server = createServer(async (req, res) => {
@@ -596,6 +841,25 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/case-draft-generate' && req.method === 'POST') {
     await caseDraftGenerate(req, res);
+    return;
+  }
+  // ===== 教師審閱面板（R2，本機專用；GitHub Pages 部署只打包 index.html 與 src，不含本頁）=====
+  if (path === '/api/review' && req.method === 'GET') {
+    sendJson(res, 200, reviewStateResponse());
+    return;
+  }
+  if (path === '/api/case-review' && req.method === 'POST') {
+    await caseReview(req, res);
+    return;
+  }
+  if (path === '/review' && ['GET', 'HEAD'].includes(req.method)) {
+    try {
+      const page = await readFile(new URL('./tools/review/index.html', import.meta.url));
+      res.writeHead(200, { 'Content-Type': mimeTypes.html, 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : page);
+    } catch {
+      res.writeHead(404).end();
+    }
     return;
   }
 
