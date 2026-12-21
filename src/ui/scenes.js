@@ -17,6 +17,26 @@ function hotspot(id, label, x, y, activate) {
   return button;
 }
 
+/** 已知 NPC 的固定站位；其他 NPC 依順序取預設站位（多案件支援：NPC 由案件資料決定） */
+const NPC_POSITIONS = {
+  instructor: [32, 51],
+  principal: [70, 45], teacher: [43, 36], student: [24, 64],
+  librarian: [46, 54],
+};
+const NPC_FALLBACK_POSITIONS = [
+  [24, 60], [46, 40], [68, 55], [35, 35], [58, 62], [20, 42], [40, 70], [62, 38],
+];
+
+/** 依案件資料建立指定場景的 NPC 熱點 */
+function npcHotspots(ctx, scene) {
+  const npcs = (ctx.caseData && ctx.caseData.npcs) || [];
+  const inScene = npcs.filter((n) => n.scene === scene);
+  return inScene.map((npc, i) => {
+    const [x, y] = NPC_POSITIONS[npc.id] || NPC_FALLBACK_POSITIONS[i % NPC_FALLBACK_POSITIONS.length];
+    return hotspot(npc.id, npc.name, x, y, () => ctx.talkTo(npc.id));
+  });
+}
+
 export function renderScene(ctx) {
   const scene = ctx.state.scene;
   const stage = document.createElement('section');
@@ -35,20 +55,18 @@ export function renderScene(ctx) {
       hotspot('commission', '案件簡報', 40, 62, ctx.showBriefing),
       hotspot('workbench', 'AI 評估報告', 54, 74, ctx.openReport),
       hotspot('evidence-board', '證據板', 76, 37, ctx.gotoBoard),
-      hotspot('instructor', '鑑識教官', 32, 51, () => ctx.talkTo('instructor')),
+      ...npcHotspots(ctx, 'hub'),
       hotspot('roundtable', '四人圓桌訪談', 58, 28, ctx.openInterview),
       hotspot('report-lab', 'AI 報告模擬 Lab', 18, 30, ctx.openReportLab),
     );
   } else if (scene === 'school') {
     stage.append(
-      hotspot('principal', '林校長', 70, 45, () => ctx.talkTo('principal')),
-      hotspot('teacher', '陳老師', 43, 36, () => ctx.talkTo('teacher')),
-      hotspot('student', '小予', 24, 64, () => ctx.talkTo('student')),
+      ...npcHotspots(ctx, 'school'),
       hotspot('whiteboard', 'AI 評估報告', 68, 68, ctx.openReport),
     );
   } else {
     stage.append(
-      hotspot('librarian', '圖書館員', 46, 54, () => ctx.talkTo('librarian')),
+      ...npcHotspots(ctx, 'archive'),
       hotspot('terminal', '搜尋終端機', 73, 68, ctx.openTerminal),
       hotspot('shelves', '書架', 25, 41, ctx.shelfFlavor),
     );

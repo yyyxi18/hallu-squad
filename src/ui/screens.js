@@ -11,8 +11,14 @@ function screenShell(className) {
   return div;
 }
 
-/* ---------- 標題畫面 ---------- */
-export function renderTitle(ctx, hasSave) {
+/* ---------- 標題畫面（含案件選單） ---------- */
+
+/** 案件 id 轉顯示編號：case001 → 001 */
+function caseNumber(caseId) {
+  return String(caseId || '').replace(/^case/, '');
+}
+
+export function renderTitle(ctx, hasSave, options = {}) {
   const s = screenShell('title-screen');
   const card = document.createElement('div');
   card.className = 'title-card';
@@ -36,6 +42,45 @@ export function renderTitle(ctx, hasSave) {
   fresh.addEventListener('click', () => ctx.newGame());
   btns.append(fresh);
   card.append(btns);
+
+  // 案件選單：由註冊表列出，點擊即以該案件進入（各案存檔獨立）。
+  const cases = Array.isArray(options.cases) ? options.cases : [];
+  if (cases.length) {
+    const section = document.createElement('div');
+    section.className = 'title-cases';
+    const head = document.createElement('p');
+    head.className = 'title-cases-head';
+    head.textContent = '選擇案件（目前以高亮案件進入；各案進度分開儲存）';
+    section.append(head);
+    if (options.error) {
+      const err = document.createElement('p');
+      err.className = 'title-error';
+      err.setAttribute('role', 'alert');
+      err.textContent = `⚠️ ${options.error}`;
+      section.append(err);
+    }
+    const list = document.createElement('div');
+    list.className = 'title-case-list';
+    for (const entry of cases) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `title-case${entry.id === options.selectedId ? ' selected' : ''}`;
+      const name = document.createElement('strong');
+      name.textContent = `案件 ${caseNumber(entry.id)}｜${entry.title}`;
+      const desc = document.createElement('small');
+      desc.textContent = entry.description || '';
+      const ver = document.createElement('span');
+      ver.className = 'title-case-ver';
+      ver.textContent = `v${entry.version}`;
+      btn.append(name, desc, ver);
+      if (entry.id === options.selectedId) btn.setAttribute('aria-current', 'true');
+      btn.addEventListener('click', () => options.onSelect?.(entry.id));
+      list.append(btn);
+    }
+    section.append(list);
+    card.append(section);
+  }
+
   s.append(card);
   return s;
 }
@@ -47,7 +92,7 @@ export function renderBriefing(ctx) {
   card.className = 'brief-card';
   const c = ctx.caseData.client;
   card.innerHTML = `
-    <p class="kicker">案件 001｜${ctx.caseData.title}</p>
+    <p class="kicker">案件 ${caseNumber(ctx.caseData.id)}｜${ctx.caseData.title}</p>
     <h2>案件簡報</h2>
     <div class="client-row"><span class="npc-avatar">🧑‍💼</span>
       <div><strong>${c.name}</strong><small>${c.role}</small></div></div>
@@ -309,7 +354,7 @@ export function renderEnding(ctx) {
   const card = document.createElement('div');
   card.className = 'ending-card';
   card.innerHTML = `
-    <p class="kicker">案件 001 結案</p>
+    <p class="kicker">案件 ${caseNumber(ctx.caseData.id)} 結案</p>
     <h2>🎬 結局</h2>
     ${result.best ? '<p class="best-badge">🏆 最佳結局</p>' : ''}
     <p class="ending-text">${ending.text}</p>

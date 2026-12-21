@@ -1,7 +1,7 @@
-// src/ui/report-gen.js — AI 報告模擬 Lab 面板（案件 001）
+// src/ui/report-gen.js — AI 報告模擬 Lab 面板（多案件：示範主題隨案件）
 // 職責：玩家輸入主題（可附證據板選取的主張與文件作為參考資料），
 //       生成一份「看似有據」的示範報告，體驗報告生成的容易與查核的必要。
-// 資料流：POST /api/report-generate，請求 { topic, claims, docs }，
+// 資料流：POST /api/report-generate，請求 { caseId, topic, claims, docs }，
 //       回應 { report, source, note? }。
 //       後端未啟動、非 200 或逾時（25 秒）→ 改用 ../data/report.js 的本地模板，
 //       一律標示來源（模型回覆／⚠ 備援）。
@@ -21,6 +21,19 @@ const MAX_TOPIC = 200;
 const REQUEST_TIMEOUT_MS = 25000;
 /** 後端不可按時顯示的說明。 */
 const FALLBACK_NOTE = '後端無法使用，報告改由本地模板生成。';
+
+/**
+ * 示範主題：case001 保留原展示主題；其他案件由案件主張動態生成。
+ * @param {object} caseData 當前案件
+ * @returns {string[]}
+ */
+function buildSampleTopics(caseData) {
+  if (caseData && caseData.id === 'case001') return SAMPLE_REPORT_TOPICS;
+  const topics = (caseData && Array.isArray(caseData.claims) ? caseData.claims : [])
+    .slice(0, 3)
+    .map((c) => String(c.text || '').replace(/^報告主張：/, ''));
+  return topics.length ? topics : SAMPLE_REPORT_TOPICS;
+}
 /** 上次生成結果（模組層快取，重開面板沿用；不進存檔）。 */
 let lastResult = null;
 
@@ -90,7 +103,7 @@ export function openReportLab(ctx) {
     sampleLabel.textContent = '示範主題：';
     samples.append(sampleLabel);
     const sampleBtns = [];
-    for (const t of SAMPLE_REPORT_TOPICS) {
+    for (const t of buildSampleTopics(ctx.caseData)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn small interview-sample-btn';
@@ -225,7 +238,7 @@ export function openReportLab(ctx) {
         const response = await fetch('/api/report-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topic, claims: claimIds, docs: docIds }),
+          body: JSON.stringify({ caseId: ctx.caseData.id, topic, claims: claimIds, docs: docIds }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (response.ok) {

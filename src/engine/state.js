@@ -1,7 +1,61 @@
 // src/engine/state.js — 遊戲狀態機與存檔（localStorage）
 // 職責：定義狀態結構、建立初始狀態、讀寫 localStorage、提供常數。
+// R3 多案件：存檔鍵改依案件與版本區分（saveKeyFor(caseId, version)）；
+// 舊單案件鍵 'hallucination-investigation-v1' 的 case001 存檔於進入案件時自動遷移。
 
-export const SAVE_KEY = 'hallucination-investigation-v1';
+import { saveKeyFor } from './case-registry.js';
+
+/** 舊存檔鍵（單案件版時期）；僅供遷移使用，新存檔一律用 saveKeyFor */
+export const LEGACY_SAVE_KEY = 'hallucination-investigation-v1';
+
+/** 目前作用中的存檔鍵（由 setActiveSaveKey 設定；未設定案件時為 null） */
+let activeSaveKey = null;
+
+/**
+ * 純函式遷移：目標鍵不存在且舊鍵存在時，把舊鍵內容搬到目標鍵，並刪除舊鍵；
+ * 目標鍵已有內容時不覆蓋（只清舊鍵）。storage 只要實作 Web Storage 的
+ * getItem／setItem／removeItem 即可，測試可傳假物件。
+ * @param {{getItem:Function,setItem:Function,removeItem:Function}} storage
+ * @param {string|null} targetKey 目前案件的存檔鍵
+ * @returns {boolean} 是否動到了舊鍵（有舊鍵並處理回 true）
+ */
+export function migrateLegacySave(storage, targetKey) {
+  try {
+    const legacy = storage.getItem(LEGACY_SAVE_KEY);
+    if (legacy === null || legacy === undefined) return false;
+    if (targetKey) {
+      const existing = storage.getItem(targetKey);
+      if (existing === null || existing === undefined) {
+        storage.setItem(targetKey, legacy);
+      }
+    }
+    storage.removeItem(LEGACY_SAVE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 設定目前案件的存檔鍵（案件 id＋版本），並執行舊鍵遷移。
+ * @param {string} caseId 案件 id
+ * @param {number} version 案件版本（註冊表條目的 version）
+ * @returns {string} 作用中的存檔鍵
+ */
+export function setActiveSaveKey(caseId, version) {
+  activeSaveKey = saveKeyFor(caseId, version);
+  try {
+    migrateLegacySave(localStorage, activeSaveKey);
+  } catch {
+    /* 無 localStorage 的環境（例如 Node 測試）跳過遷移 */
+  }
+  return activeSaveKey;
+}
+
+/** 取得目前存檔鍵；尚未設定案件時回傳 null */
+export function getActiveSaveKey() {
+  return activeSaveKey;
+}
 
 // 場景 id 常數（與 schema.md 一致）
 export const SCENES = {
@@ -54,10 +108,11 @@ export function createInitialState() {
   };
 }
 
-/** 從 localStorage 讀取狀態；讀不到或損毀則回傳 null */
+/** 從 localStorage 讀取目前案件的狀態；讀不到、未設定案件或損毀則回傳 null */
 export function loadState() {
+  if (!activeSaveKey) return null;
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(activeSaveKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     // 與初始狀態合併，避免舊存檔缺欄位
@@ -67,19 +122,31 @@ export function loadState() {
   }
 }
 
+/** 目前案件是否有存檔 */
+export function hasSave() {
+  if (!activeSaveKey) return false;
+  try {
+    return localStorage.getItem(activeSaveKey) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** 儲存目前狀態 */
 export function saveState(state) {
+  if (!activeSaveKey) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(activeSaveKey, JSON.stringify(state));
   } catch {
     // 存檔失敗不阻斷遊戲（例如隱私模式）
   }
 }
 
-/** 清除存檔 */
+/** 清除目前案件的存檔 */
 export function clearSave() {
+  if (!activeSaveKey) return;
   try {
-    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(activeSaveKey);
   } catch {
     /* 忽略 */
   }

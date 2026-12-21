@@ -280,6 +280,27 @@ button, select { -webkit-tap-highlight-color: transparent; }
 .title-btns .primary:hover { background: #f6d19a; }
 .title-btns .ghost { color: #fff8ea; border-color: #b6ac98; }
 .title-btns .ghost:hover { background: #274139; }
+.title-cases { margin-top: 26px; border-top: 1px dashed #b6ac9866; padding-top: 18px; }
+.title-cases-head { color: #e4b97b; font-size: 13px; margin: 0 0 10px; }
+.title-error { color: #f0b9a2; font-size: 14px; margin: 0 0 10px; }
+.title-case-list { display: grid; gap: 8px; }
+.title-case {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  background: #1b332c99;
+  border: 1px solid #b6ac9855;
+  border-radius: 8px;
+  color: #fff8eb;
+  padding: 10px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+.title-case:hover { background: #274139; border-color: #e4b97b; }
+.title-case.selected { border-color: #e4b97b; background: #274139; box-shadow: inset 3px 0 0 #e7bf86; }
+.title-case strong { font-size: 15px; }
+.title-case small { color: #f1e7d4cc; font-size: 12.5px; line-height: 1.5; }
+.title-case-ver { justify-self: end; color: #e4b97b99; font-size: 11px; margin-top: -16px; }
 .brief-card, .followup-card, .decision-card, .results-card, .ending-card {
   width: min(100%, 770px);
   background: var(--paper-light);

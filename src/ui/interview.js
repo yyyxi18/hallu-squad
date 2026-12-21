@@ -1,12 +1,13 @@
-// src/ui/interview.js — 四人圓桌訪談面板（案件 001）
+// src/ui/interview.js — 四人圓桌訪談面板（多案件：角色跨案件沿用，案件脈絡來自當前案件）
 // 職責：玩家在單一對話串中提問，陳老師、小予、圖書館員與鑑識教官依序回覆，
 //       後續角色承接前面已公開的發言；玩家可在同一串繼續追問。
-// 資料流：POST /api/interview-round，請求 { question, history }，
+// 資料流：POST /api/interview-round，請求 { caseId, question, history }，
 //       回應 { turn, replies: [{npcId, name, role, text, source}], note? }。
-//       後端未啟動、非 200 或逾時（25 秒）→ 改用 ../data/interview.js 的腳本備援，
+//       後端未啟動、非 200 或逾時（25 秒）→ 改用 ../data/interview.js 的腳本備援
+//       （case001 用已核准腳本；其他案件用通用備援，不捏造案件事實），
 //       每則回覆一律標示來源（模型回覆／⚠ 備援）。
 //       另有「依證據板生成追問問題」：POST /api/interview-questions，
-//       請求 { claims, docs }（證據板選取的主張與文件 id），
+//       請求 { caseId, claims, docs }（證據板選取的主張與文件 id），
 //       回應 { questions, source, note? }；後端不可按時改用 buildTemplateQuestions 本地模板。
 // 對話歷史存於 ctx.state.interviewHistory（{speaker, name, text, source} 陣列），
 //       重開面板沿用同一場對話；超過 40 筆丟最舊的（保留至少最後一輪）。
@@ -16,8 +17,8 @@ import { createOverlay } from './panel.js';
 import {
   INTERVIEW_ORDER,
   INTERVIEW_CHARACTERS,
-  allFallbackReplies,
-  pickFallbackReply,
+  allFallbackRepliesFor,
+  pickFallbackReplyFor,
   buildTemplateQuestions,
 } from '../data/interview.js';
 
@@ -35,6 +36,33 @@ const SOURCE_BADGE = {
   model: { text: '模型回覆', cls: 'model' },
   fallback: { text: '⚠ 備援', cls: 'fallback' },
 };
+
+/**
+ * 示範問題：case001 保留原展示問題；其他案件由案件主張動態生成（不殘留其他案件文字）。
+ * @param {object} caseData 當前案件
+ * @returns {string[]}
+ */
+function buildSampleQuestions(caseData) {
+  if (caseData && caseData.id === 'case001') {
+    return [
+      '報告說成績提高 40%，這個數字是怎麼來的？',
+      '你能從這份摘要告訴我小予的期末成績嗎？',
+      '徐紀雅教授那本文獻，資料庫裡查得到嗎？',
+    ];
+  }
+  const questions = [];
+  const first = caseData && Array.isArray(caseData.claims) ? caseData.claims[0] : null;
+  if (first) {
+    questions.push(`報告主張 ${first.id}：「${first.text.replace(/^報告主張：/, '').slice(0, 30)}…」——這個數字是怎麼來的？`);
+  }
+  const suspect = caseData && Array.isArray(caseData.claims)
+    ? caseData.claims.find((c) => c.verdict === 'fabricated_source') : null;
+  if (suspect) {
+    questions.push(`主張 ${suspect.id} 引用的文獻，資料庫裡查得到嗎？`);
+  }
+  questions.push('證據板上的文件實際測了哪些指標？又沒測哪些？');
+  return questions.slice(0, 3);
+}
 
 /** 建立來源徽章；來源不明回傳 null。 */
 function badgeFor(source) {
@@ -219,11 +247,7 @@ export function openInterview(ctx) {
     });
     sendBtn.addEventListener('click', () => ask(input.value));
 
-    const SAMPLE_QUESTIONS = [
-      '報告說成績提高 40%，這個數字是怎麼來的？',
-      '你能從這份摘要告訴我小予的期末成績嗎？',
-      '徐紀雅教授那本文獻，資料庫裡查得到嗎？',
-    ];
+    const SAMPLE_QUESTIONS = buildSampleQuestions(ctx.caseData);
     const samples = document.createElement('div');
     samples.className = 'interview-samples';
     const sampleLabel = document.createElement('span');
@@ -307,7 +331,7 @@ export function openInterview(ctx) {
         const response = await fetch('/api/interview-questions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ claims: claimIds, docs: docIds }),
+          body: JSON.stringify({ caseId: ctx.caseData.id, claims: claimIds, docs: docIds }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (response.ok) {
@@ -413,7 +437,7 @@ export function openInterview(ctx) {
         const response = await fetch('/api/interview-round', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question, history: requestHistory }),
+          body: JSON.stringify({ caseId: ctx.caseData.id, question, history: requestHistory }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (response.ok) {
@@ -434,7 +458,7 @@ export function openInterview(ctx) {
                   npcId: id,
                   name: ch.name,
                   role: ch.role,
-                  text: text || pickFallbackReply(id, question, turnIndex),
+                  text: text || pickFallbackReplyFor(ctx.caseData, id, question, turnIndex),
                   source: text && r.source === 'model' ? 'model' : 'fallback',
                 };
               });
@@ -445,7 +469,7 @@ export function openInterview(ctx) {
         // 後端未啟動、fetch 例外或逾時：改用本地腳本備援。
       }
       if (!replies) {
-        replies = allFallbackReplies(question, turnIndex);
+        replies = allFallbackRepliesFor(ctx.caseData, question, turnIndex);
         if (!note) note = FALLBACK_NOTE;
       }
 

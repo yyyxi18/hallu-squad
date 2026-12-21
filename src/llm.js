@@ -7,7 +7,7 @@ export async function askInstructor(caseData, playerState) {
     const response = await fetch('/api/instructor-hint', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ marks: playerState.marks, clues: playerState.clues }),
+      body: JSON.stringify({ caseId: caseData.id, marks: playerState.marks, clues: playerState.clues }),
       signal: AbortSignal.timeout(17000),
     });
     if (response.ok && response.status !== 204) {

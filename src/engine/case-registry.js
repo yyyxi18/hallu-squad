@@ -10,12 +10,14 @@
 /**
  * 註冊表條目欄位：
  * - id：案件 id（與案件檔內 `id` 一致，例：'case001'）
- * - version：案件檔版本（发布時遞增；存檔鍵含版本，不同版本存檔不相混）
+ * - version：案件檔版本（發布時遞增；存檔鍵含版本，不同版本存檔不相混）
  * - title：案件標題（首頁選案顯示用）
  * - path：案件檔相對於專案根目錄的路徑（例：'src/data/case001.js'）
  * - exportName：案件模組的具名匯出名稱（例：'case001'）
  * - description：一句話簡介（可選）
- */export const CASE_REGISTRY = [
+ */
+
+export const CASE_REGISTRY = [
   {
     id: 'case001',
     version: 1,
@@ -23,6 +25,14 @@
     path: 'src/data/case001.js',
     exportName: 'case001',
     description: '查證廠商 AI 報告「學習成績提升 40%」的主張。',
+  },
+  {
+    id: 'case002',
+    version: 1,
+    title: '被美化營養午餐報告',
+    path: 'src/data/cases/case002.js',
+    exportName: 'case002',
+    description: '查證廠商 AI 報告「營養均衡提升 35%」的主張。',
   },
 ];
 
