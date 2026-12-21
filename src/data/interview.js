@@ -1,6 +1,9 @@
-// src/data/interview.js — 案件 001 四人圓桌訪談資料（LLM 與備援共用）。
+// src/data/interview.js — 四人圓桌訪談資料（LLM 與備援共用）。
 // 結構由主代理約定：server.mjs 與 src/ui/interview.js 共同 import 本檔。
-// 角色可知事實全部取自 case001.js 已核准內容；超出範圍的問題，角色應表明不知道。
+// 四位角色是調查局常客、可跨案件沿用；案件事實脈絡一律來自當前案件：
+// case001 使用本檔已核准的 curated knownFacts／備援腳本；
+// 其他案件由 buildCaseCharacterContext() 從案件資料（文件、NPC 線索、教官提示）產生脈絡，
+// 備援改用 pickGenericFallbackReply()（不捏造案件事實）。超出範圍的問題，角色應表明不知道。
 // 所有機構、人名、文獻皆為虛構。
 
 /** 接話順序：同一場訪談中四位角色依此順序發言，後續角色可承接前面已公開的發言。 */
@@ -198,11 +201,119 @@ export function pickFallbackReply(characterId, question, turnIndex) {
   return list[Math.abs(turnIndex) % list.length];
 }
 
-/** 四人全數備援（後端不可用或模型服務未設定時使用）。 */
+/** 四人全數備援（後端不可用或模型服務未設定時使用；僅限 case001 的 curated 腳本）。 */
 export function allFallbackReplies(question, turnIndex) {
   return INTERVIEW_ORDER.map((id) => {
     const ch = INTERVIEW_CHARACTERS[id];
     return { npcId: id, name: ch.name, role: ch.role, text: pickFallbackReply(id, question, turnIndex), source: 'fallback' };
+  });
+}
+
+// ===== 多案件支援（R3）：角色人設跨案件沿用，案件脈絡來自當前案件 =====
+
+/**
+ * 非 case001 案件的通用角色系統提示（去除案件專屬事實，只保留角色身分與界線）。
+ */
+export const INTERVIEW_GENERIC_PERSONAS = {
+  teacher:
+    '你是《幻覺調查局》的陳老師，調查局邀請跨案件協作的常客老師。用繁體中文，口吻是一位老實的老師：只談親身觀察與學校紀錄，語氣平實，兩到四句。你只知道上方「你可引用的事實」列出的案件內容；你不知道的事就直說不知道，並指向文件與原始文獻。不要捏造案件事實，不要給出結論性判斷。',
+  student:
+    '你是《幻覺調查局》的小予，調查局邀請跨案件協作的常客學生。用繁體中文，語氣是自然的高中生口吻，可以帶點感嘆詞，兩到四句，不要過度賣萌。你沒有系統性數據，只能談個人經驗與感受；答不出來的就說不準，不要假裝有數據，不要捏造案件事實。',
+  librarian:
+    '你是《幻覺調查局》的圖書館員，中央資料庫的常客館員。用繁體中文，語氣冷靜精確，兩到四句。你的職責是幫玩家追引用、調原始文獻，特別擅長比對「報告怎麼轉述」與「原文實際說了什麼」。你嚴格區分兩種問題：來源查不到（虛構來源）與來源查得到但不支持主張。你引用文件時講出上方事實中的原句或數字，不誇大、不腦補。查不到的東西如實說查不到，並提醒檢索過程本身就是紀錄。',
+  instructor:
+    '你是《幻覺調查局》的鑑識教官。用繁體中文，語氣沉穩、善於追問，兩到四句。你在這場對話中最後發言：必須承接前面幾位角色剛才的具體說法（引用他們講過的重點），追問目前有哪些證據、哪一份文件能支持報告的主張。你的任務是引導玩家回到原始資料查證：分清「來源查不到」與「來源不支持主張」。不要直接公布答案，不要捏造案件事實，不要替玩家下結論。',
+};
+
+/** 文件內文摘要：取前 120 字元、去除換行（供模型脈絡使用，避免脈絡過長）。 */
+function summarizeBody(body) {
+  const flat = String(body || '').replace(/\s+/g, ' ').trim();
+  return flat.length > 120 ? flat.slice(0, 120) + '……' : flat;
+}
+
+/**
+ * 從任意案件資料建立四位角色的訪談脈絡（非 case001 案件使用）。
+ * 事實全部來自案件檔本身（client、documents、NPC 線索、hints），不捏造。
+ * @param {object} caseData 當前案件
+ * @param {string} characterId INTERVIEW_ORDER 中的角色 id
+ * @returns {{ persona: string, facts: string[] }}
+ */
+export function buildCaseCharacterContext(caseData, characterId) {
+  const brief = `案件：《${caseData.title}》。委託人：${caseData.client.name}（${caseData.client.role}）。委託問題：「${caseData.client.question}」`;
+  const docLines = caseData.documents.map((d) =>
+    `－ 文件 ${d.id}《${d.title}》（${d.source}，${d.date}${d.note ? '；看點：' + d.note : ''}）：${summarizeBody(d.body)}`);
+  const clueLines = [];
+  for (const npc of caseData.npcs) {
+    for (const dlg of npc.dialogues || []) {
+      if (dlg.givesClue) clueLines.push(`－ ${npc.name}的觀察：${dlg.givesClue}`);
+    }
+  }
+  const hintLines = (caseData.hints || []).map((h) => `－ 教官常用指引：${h}`);
+  let facts;
+  if (characterId === 'librarian') {
+    facts = [brief, ...docLines];
+  } else if (characterId === 'instructor') {
+    facts = [brief, ...docLines.map((line) => line.split('：')[0] + '（全文請玩家自行調閱）'), ...hintLines];
+  } else if (characterId === 'teacher') {
+    facts = [brief, ...clueLines];
+  } else {
+    // student：只給委託背景；角色定位是沒有數據、只能談經驗。
+    facts = [brief];
+  }
+  return { persona: INTERVIEW_GENERIC_PERSONAS[characterId] || INTERVIEW_GENERIC_PERSONAS.instructor, facts };
+}
+
+/**
+ * 通用腳本備援回覆（非 case001 案件、模型失敗或後端不可按時使用）。
+ * 只引導查證方向、不捏造案件事實。
+ * @param {string} characterId INTERVIEW_ORDER 中的角色 id
+ * @param {string} question 玩家提問
+ * @returns {string}
+ */
+export function pickGenericFallbackReply(characterId, question) {
+  const q = String(question || '').trim().slice(0, 40);
+  const table = {
+    teacher: [
+      `「${q}」這部分，我能說的是親身觀察與學校紀錄；再超出範圍的，我證實不了。建議你先查報告的來源找不找得到、原文是不是真的這樣說。`,
+      '學校的紀錄和資料庫都調得到，你自己去查最準。我只說我看過的，不會把聽來的當成證據。',
+    ],
+    student: [
+      `「${q}」這事我只能說我自己的感覺，我這邊沒有數據。你還是去調原始文件來看，比我說得準。`,
+      '報告裡有些說法我聽都沒聽過，是不是真的我不敢說——看原始資料比問我可靠多了。',
+    ],
+    librarian: [
+      `「${q}」——原則不變：先查來源存不存在，再查來源真的這麼說嗎。證據板上的摘要與檢索紀錄都調得到，你對照看看。`,
+      '報告的轉述不能當證據，得回到原文。告訴我我要查哪一份文件，我幫你調出來。',
+    ],
+    instructor: [
+      '聽完了——所以我要問：目前你手上有哪些證據？哪一份文件能支持報告的主張？',
+      '別忘了每條主張都問三個問題：來源存在嗎？來源真的這麼說嗎？數據現在還適用嗎？從原始資料開始，別從結論開始。',
+    ],
+  };
+  const list = table[characterId] || table.instructor;
+  return list[0];
+}
+
+/**
+ * 依案件選擇備援回覆：case001 用 curated 腳本，其他案件用通用備援。
+ * @param {object} caseData 當前案件
+ */
+export function pickFallbackReplyFor(caseData, characterId, question, turnIndex) {
+  if (caseData && caseData.id === 'case001') return pickFallbackReply(characterId, question, turnIndex);
+  return pickGenericFallbackReply(characterId, question);
+}
+
+/** 四人全數備援（依案件選擇 curated 或通用備援）。 */
+export function allFallbackRepliesFor(caseData, question, turnIndex) {
+  return INTERVIEW_ORDER.map((id) => {
+    const ch = INTERVIEW_CHARACTERS[id];
+    return {
+      npcId: id,
+      name: ch.name,
+      role: ch.role,
+      text: pickFallbackReplyFor(caseData, id, question, turnIndex),
+      source: 'fallback',
+    };
   });
 }
 
