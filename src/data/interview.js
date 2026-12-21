@@ -205,3 +205,35 @@ export function allFallbackReplies(question, turnIndex) {
     return { npcId: id, name: ch.name, role: ch.role, text: pickFallbackReply(id, question, turnIndex), source: 'fallback' };
   });
 }
+
+/**
+ * 依證據板選取的主張與文件，在地端生成追問問題文字（server 與前端共用，
+ * 後端不可用或模型失敗時三條路徑共用同一組模板）。
+ * 模板只根據主張文字與文件標題提問，不揭露任何主張的標準答案或標記。
+ * @param {Array<{id: string, text?: string}>} claims 選取的主張（text 可省略）
+ * @param {Array<{id: string, title?: string}>} docs 選取的文件
+ * @returns {string[]} 最多三則追問問題
+ */
+export function buildTemplateQuestions(claims, docs) {
+  const cs = (Array.isArray(claims) ? claims : []).filter((c) => c && c.id);
+  const ds = (Array.isArray(docs) ? docs : []).filter((d) => d && d.id);
+  const out = [];
+  const c0 = cs[0];
+  const d0 = ds[0];
+  if (c0 && d0) {
+    out.push(`「${d0.title || d0.id}」的原文實際上是怎麼說的？請和主張 ${c0.id} 的報告轉述逐字對照。`);
+  }
+  if (d0) {
+    out.push(`「${d0.title || d0.id}」測的是哪些指標、又沒測哪些？它是誰做的、樣本範圍多大？`);
+  }
+  if (c0) {
+    out.push(`主張 ${c0.id}：來源存在嗎？來源真的這麼說嗎？數據現在還適用嗎？`);
+  }
+  for (const d of ds.slice(1)) {
+    out.push(`「${d.title || d.id}」的來源與時效如何？還適合當今天結論的依據嗎？`);
+  }
+  for (const c of cs.slice(1)) {
+    out.push(`主張 ${c.id}：要驗證它，需要什麼樣的證據？你會去哪裡查？`);
+  }
+  return out.slice(0, 3);
+}

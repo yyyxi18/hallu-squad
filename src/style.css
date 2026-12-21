@@ -546,6 +546,10 @@ input[type="checkbox"] { accent-color: var(--green); }
 .interview-samples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .interview-sample-btn { text-align: left; font-size: 12px; font-weight: 550; }
 
+/* 依證據板生成追問問題 */
+.interview-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.interview-suggest-btn { font-size: 12px; font-weight: 550; }
+
 /* 底部按鈕列 */
 .interview-foot { display: flex; justify-content: space-between; gap: 8px; }
 

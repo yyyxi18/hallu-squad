@@ -4,7 +4,7 @@ import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { VERDICTS } from './src/engine/state.js';
 import { case001 } from './src/data/case001.js';
-import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply } from './src/data/interview.js';
+import { INTERVIEW_ORDER, INTERVIEW_CHARACTERS, pickFallbackReply, buildTemplateQuestions } from './src/data/interview.js';
 
 try {
   loadEnvFile(fileURLToPath(new URL('.env', import.meta.url)));
@@ -229,6 +229,122 @@ async function interviewRound(req, res) {
   sendJson(res, 200, { turn: turnIndex + 1, replies, ...(note ? { note } : {}) });
 }
 
+// ===== 依證據板選取生成追問問題（案件 001）=====
+// 無狀態端點：只生成問題文字，不改動案件資料、證據與計分。
+const QUESTION_PERSONA =
+  '你是《幻覺調查局》的鑑識教官。根據玩家在證據板上選取的主張與文件，生成要問四位角色的追問問題。用繁體中文，每題 40 字以內，引導玩家回到原始資料查證：來源存在嗎？來源真的這麼說嗎？數據現在還適用嗎？不要透露答案、不要暗示任何主張的正確標記、不要捏造案件事實。只輸出一個 JSON 字串陣列，不要其他文字。';
+
+async function callQuestionModel(claims, docs) {
+  const lines = [
+    '玩家在證據板上選取的主張：',
+    ...claims.map((c) => `－ ${c.id}：${c.text}`),
+    '',
+    '玩家在證據板上選取的文件：',
+    ...docs.map((d) => `－ ${d.id}：${d.title}`),
+    '',
+    '請生成 3 則追問問題。只輸出 JSON 字串陣列，例如 ["問題一","問題二","問題三"]。',
+  ];
+  const response = await fetch(endpoint + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
+    },
+    body: JSON.stringify({
+      model: model || undefined,
+      messages: [
+        { role: 'system', content: QUESTION_PERSONA },
+        { role: 'user', content: lines.join('\n') },
+      ],
+      max_tokens: 400,
+      temperature: 0.7,
+      stream: false,
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('模型服務回應失敗');
+  const data = await response.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供問題');
+  // 容忍模型包 code fence 或前後說明文字：取第一個 [ 到最後一個 ] 再解析。
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start === -1 || end <= start) throw new Error('模型輸出無法解析為陣列');
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  if (!Array.isArray(parsed)) throw new Error('模型輸出不是陣列');
+  const questions = parsed
+    .map((q) => String(q).trim().slice(0, 60))
+    .filter((q) => q.length > 0);
+  if (!questions.length) throw new Error('模型未提供有效問題');
+  return questions.slice(0, 3);
+}
+
+async function interviewQuestions(req, res) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
+    sendJson(res, 415, { error: '請使用 JSON 格式' });
+    return;
+  }
+
+  let payload;
+  try {
+    let body = '';
+    for await (const chunk of req) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 8192) {
+        sendJson(res, 413, { error: '請求過大' });
+        return;
+      }
+    }
+    payload = JSON.parse(body);
+  } catch {
+    sendJson(res, 400, { error: '無法讀取請求' });
+    return;
+  }
+
+  const claimIds = Array.isArray(payload?.claims) ? payload.claims : [];
+  const docIds = Array.isArray(payload?.docs) ? payload.docs : [];
+  const validClaimIds = new Set(case001.claims.map((c) => c.id));
+  const validDocIds = new Set(case001.documents.map((d) => d.id));
+  if (claimIds.length > 8 || docIds.length > 8
+    || !claimIds.every((id) => typeof id === 'string' && validClaimIds.has(id))
+    || !docIds.every((id) => typeof id === 'string' && validDocIds.has(id))) {
+    sendJson(res, 400, { error: 'claims／docs 必須是案件內的 id，各最多 8 個' });
+    return;
+  }
+  if (!claimIds.length && !docIds.length) {
+    sendJson(res, 400, { error: '請至少選取一條主張或一份文件' });
+    return;
+  }
+
+  const claims = claimIds.map((id) => {
+    const c = case001.claims.find((x) => x.id === id);
+    return { id, text: c.text };
+  });
+  const docs = docIds.map((id) => {
+    const d = case001.documents.find((x) => x.id === id);
+    return { id, title: d.title };
+  });
+
+  let questions = null;
+  let source = 'fallback';
+  let note = '';
+  if (endpoint) {
+    try {
+      questions = await callQuestionModel(claims, docs);
+      source = 'model';
+    } catch {
+      note = '模型呼叫失敗，改用本地模板問題。';
+    }
+  }
+  if (!questions) {
+    questions = buildTemplateQuestions(claims, docs);
+    if (!note) note = '未設定模型服務，使用本地模板問題。';
+  }
+
+  sendJson(res, 200, { questions, source, ...(note ? { note } : {}) });
+}
+
 const server = createServer(async (req, res) => {
   if (!['localhost:' + port, '127.0.0.1:' + port].includes(req.headers.host)) {
     res.writeHead(403).end();
@@ -241,6 +357,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/interview-round' && req.method === 'POST') {
     await interviewRound(req, res);
+    return;
+  }
+  if (path === '/api/interview-questions' && req.method === 'POST') {
+    await interviewQuestions(req, res);
     return;
   }
 

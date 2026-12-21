@@ -5,6 +5,9 @@
 //       回應 { turn, replies: [{npcId, name, role, text, source}], note? }。
 //       後端未啟動、非 200 或逾時（25 秒）→ 改用 ../data/interview.js 的腳本備援，
 //       每則回覆一律標示來源（模型回覆／⚠ 備援）。
+//       另有「依證據板生成追問問題」：POST /api/interview-questions，
+//       請求 { claims, docs }（證據板選取的主張與文件 id），
+//       回應 { questions, source, note? }；後端不可按時改用 buildTemplateQuestions 本地模板。
 // 對話歷史存於 ctx.state.interviewHistory（{speaker, name, text, source} 陣列），
 //       重開面板沿用同一場對話；超過 40 筆丟最舊的（保留至少最後一輪）。
 // 安全：所有回覆與使用者文字一律以 textContent 插入，不組含使用者文字的 innerHTML。
@@ -15,6 +18,7 @@ import {
   INTERVIEW_CHARACTERS,
   allFallbackReplies,
   pickFallbackReply,
+  buildTemplateQuestions,
 } from '../data/interview.js';
 
 /** 單則提問上限字數（與後端契約一致）。 */
@@ -237,6 +241,109 @@ export function openInterview(ctx) {
       sampleBtns.push(btn);
     }
     askBox.append(row, count, samples);
+
+    // ---- 3b. 依證據板選取生成追問問題 ----
+    const suggestWrap = document.createElement('div');
+    suggestWrap.className = 'interview-suggest';
+    const suggestBtn = document.createElement('button');
+    suggestBtn.type = 'button';
+    suggestBtn.className = 'btn small interview-suggest-btn';
+    suggestBtn.textContent = '💡 依證據板生成追問問題';
+    suggestBtn.title = '讀取證據板上已選取的主張與文件，生成可以問四位角色的問題';
+    const suggestNote = document.createElement('span');
+    suggestNote.className = 'task-hint';
+    suggestWrap.append(suggestBtn, suggestNote);
+    askBox.append(suggestWrap);
+
+    let suggestRow = null;
+    function clearSuggestions() {
+      if (suggestRow && suggestRow.parentNode) suggestRow.remove();
+      suggestRow = null;
+    }
+
+    /** 將生成的問題渲染為按鈕列；點擊填入輸入框，不自動送出。 */
+    function renderSuggestions(questions, source, note) {
+      clearSuggestions();
+      const rowEl = document.createElement('div');
+      rowEl.className = 'interview-samples';
+      const label = document.createElement('span');
+      label.className = 'task-hint';
+      label.textContent = source === 'model' ? '追問問題（模型生成）：' : '追問問題（模板）：';
+      rowEl.append(label);
+      const badge = badgeFor(source === 'model' ? 'model' : 'fallback');
+      if (badge) rowEl.append(badge);
+      for (const q of questions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn small interview-sample-btn';
+        btn.textContent = q;
+        btn.addEventListener('click', () => { input.value = q; updateCount(); input.focus(); });
+        rowEl.append(btn);
+      }
+      suggestRow = rowEl;
+      suggestWrap.append(rowEl);
+      suggestNote.textContent = note || '';
+    }
+
+    suggestBtn.addEventListener('click', async () => {
+      if (busy) return;
+      const claimIds = (Array.isArray(ctx.state.boardClaims) ? ctx.state.boardClaims : [])
+        .filter((id) => ctx.caseData.claims.some((c) => c.id === id));
+      const docIds = (Array.isArray(ctx.state.boardDocs) ? ctx.state.boardDocs : [])
+        .filter((id) => ctx.caseData.documents.some((d) => d.id === id));
+      if (!claimIds.length && !docIds.length) {
+        clearSuggestions();
+        suggestNote.textContent = '請先到證據板放入主張或文件，再生成追問問題。';
+        return;
+      }
+      suggestBtn.disabled = true;
+      clearSuggestions();
+      suggestNote.textContent = '生成中…';
+
+      let questions = null;
+      let source = '';
+      let note = '';
+      try {
+        const response = await fetch('/api/interview-questions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ claims: claimIds, docs: docIds }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data && Array.isArray(data.questions)) {
+            const list = data.questions
+              .filter((q) => typeof q === 'string' && q.trim())
+              .map((q) => q.trim().slice(0, MAX_QUESTION))
+              .slice(0, 3);
+            if (list.length) {
+              questions = list;
+              source = data.source === 'model' ? 'model' : 'fallback';
+              note = typeof data.note === 'string' ? data.note.trim() : '';
+            }
+          }
+        }
+      } catch {
+        // 後端未啟動（如線上靜態版）、fetch 例外或逾時：改用本地模板。
+      }
+      if (!questions) {
+        const claims = claimIds.map((id) => {
+          const c = ctx.caseData.claims.find((x) => x.id === id);
+          return { id, text: c.text };
+        });
+        const docs = docIds.map((id) => {
+          const d = ctx.caseData.documents.find((x) => x.id === id);
+          return { id, title: d.title };
+        });
+        questions = buildTemplateQuestions(claims, docs);
+        source = 'fallback';
+        note = '後端無法使用，改用本地模板問題。';
+      }
+      renderSuggestions(questions, source, note);
+      suggestBtn.disabled = false;
+    });
+
     wrap.append(askBox);
 
     // ---- 4. 底部按鈕 ----
@@ -264,6 +371,7 @@ export function openInterview(ctx) {
       busy = on;
       input.disabled = on;
       sendBtn.disabled = on;
+      suggestBtn.disabled = on;
       for (const btn of sampleBtns) btn.disabled = on;
     }
 
