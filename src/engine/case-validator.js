@@ -73,6 +73,9 @@ function bigrams(text) {
 export function validateCase(caseData, options = {}) {
   const errors = [];
   const warnings = [];
+  // 案件可自帶 scenes（如 case002 的學園中央廚房）；合法場景＝基础场景＋案件自帶場景。
+  const validScenes = new Set([...LOCATIONS, ...Object.keys(caseData?.scenes || {})]);
+  const validSceneList = [...validScenes];
   const err = (layer, code, path, message) => errors.push({ layer, code, path, message });
   const warn = (layer, code, path, message) => warnings.push({ layer, code, path, message });
 
@@ -234,9 +237,9 @@ export function validateCase(caseData, options = {}) {
         if (!nonEmpty(doc[key])) err('structure', 'E_STRUCT_DOC_FIELD', `${at}.${key}`, `document.${key} 必須為非空字串`);
       }
       if (!nonEmpty(doc.date)) err('structure', 'E_STRUCT_DOC_DATE', `${at}.date`, 'document.date 必須為非空字串');
-      if (!LOCATIONS.includes(doc.location)) {
+      if (!validScenes.has(doc.location)) {
         err('structure', 'E_STRUCT_DOC_LOCATION', `${at}.location`,
-          `document.location 必須為 ${LOCATIONS.join('|')}，目前為 ${JSON.stringify(doc.location)}`);
+          `document.location 必須為 ${validSceneList.join('|')}，目前為 ${JSON.stringify(doc.location)}`);
       }
       if (doc.note !== undefined && doc.note !== null && typeof doc.note !== 'string') {
         err('structure', 'E_STRUCT_DOC_NOTE', `${at}.note`, 'document.note 若存在必須為字串');
@@ -252,9 +255,9 @@ export function validateCase(caseData, options = {}) {
       if (!nonEmpty(npc.id)) err('structure', 'E_STRUCT_NPC_ID', `${at}.id`, 'NPC id 必須為非空字串');
       if (!nonEmpty(npc.name)) err('structure', 'E_STRUCT_NPC_NAME', `${at}.name`, 'NPC name 必須為非空字串');
       if (!nonEmpty(npc.role)) err('structure', 'E_STRUCT_NPC_ROLE', `${at}.role`, 'NPC role 必須為非空字串');
-      if (!LOCATIONS.includes(npc.scene)) {
+      if (!validScenes.has(npc.scene)) {
         err('structure', 'E_STRUCT_NPC_SCENE', `${at}.scene`,
-          `NPC scene 必須為 ${LOCATIONS.join('|')}，目前為 ${JSON.stringify(npc.scene)}`);
+          `NPC scene 必須為 ${validSceneList.join('|')}，目前為 ${JSON.stringify(npc.scene)}`);
       }
       if (!nonEmpty(npc.greeting)) err('structure', 'E_STRUCT_NPC_GREETING', `${at}.greeting`, 'NPC greeting 必須為非空字串');
       if (!isArr(npc.dialogues) || npc.dialogues.length < 1) {

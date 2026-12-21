@@ -1,5 +1,10 @@
 import { SCENES } from '../engine/state.js';
 
+/** 案件可自帶場景清單與名稱（caseData.scenes）；未定義時用全域 SCENES（case001）。 */
+function sceneMeta(ctx) {
+  return (ctx.caseData && ctx.caseData.scenes) || SCENES;
+}
+
 function hotspot(id, label, x, y, activate) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -29,7 +34,7 @@ const NPC_FALLBACK_POSITIONS = [
 
 /**
  * 案件可自帶 npc.pos（[x%, y%]）指定熱點位置；未指定時用 id 對照表，
- * 再沒有就用備援座標。case002 的方主任、周老師用 pos 站在場景圖既有人物
+ * 再沒有就用備援座標。case002 的陳主廚、周老師用 pos 站在場景圖對應人物的頭部
  * 的位置上（右側男性、中央女性），不再浮在空地。
  */
 function npcHotspots(ctx, scene) {
@@ -43,10 +48,12 @@ function npcHotspots(ctx, scene) {
 }
 
 export function renderScene(ctx) {
-  const scene = ctx.state.scene;
+  const scenes = sceneMeta(ctx);
+  // 存檔的場景不在目前案件的場景清單時（例如換案件），回到調查局。
+  const scene = scenes[ctx.state.scene] ? ctx.state.scene : 'hub';
   const stage = document.createElement('section');
   stage.className = 'stage stage-' + scene;
-  stage.setAttribute('aria-label', SCENES[scene] + '場景');
+  stage.setAttribute('aria-label', (scenes[scene] || scene) + '場景');
 
   const image = document.createElement('img');
   image.className = 'scene-art';
@@ -55,14 +62,21 @@ export function renderScene(ctx) {
   image.draggable = false;
   stage.append(image);
 
+  const castSize = ((ctx.caseData && ctx.caseData.npcs) || []).length;
   if (scene === 'hub') {
     stage.append(
       hotspot('commission', '案件簡報', 40, 62, ctx.showBriefing),
       hotspot('workbench', 'AI 評估報告', 54, 74, ctx.openReport),
       hotspot('evidence-board', '證據板', 76, 37, ctx.gotoBoard),
       ...npcHotspots(ctx, 'hub'),
-      hotspot('roundtable', '四人圓桌訪談', 58, 28, ctx.openInterview),
+      hotspot('roundtable', castSize === 4 ? '四人圓桌訪談' : '圓桌訪談', 58, 28, ctx.openInterview),
       hotspot('report-lab', 'AI 報告模擬 Lab', 18, 30, ctx.openReportLab),
+    );
+  } else if (scene === 'canteen') {
+    // case002 學園中央廚房：與主廚、膳食組教師對話；公布欄貼著廠商的 AI 評估報告。
+    stage.append(
+      ...npcHotspots(ctx, 'canteen'),
+      hotspot('notice-board', 'AI 評估報告公布欄', 88, 27, ctx.openReport),
     );
   } else if (scene === 'school') {
     stage.append(

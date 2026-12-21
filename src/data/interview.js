@@ -327,8 +327,10 @@ export function npcAvatar(npc) {
   if (!npc) return '🙂';
   if (npc.id === 'instructor') return '🕵️';
   if (npc.id === 'librarian') return '🧑‍💻';
+  if (npc.id === 'chef') return '👨‍🍳';
   const role = String(npc.role || '');
   if (role.includes('委託')) return '🧑‍💼';
+  if (role.includes('主廚')) return '👨‍🍳';
   if (role.includes('膳食') || role.includes('機組') || role.includes('組員')) return '🧑‍🍳';
   return '🙂';
 }

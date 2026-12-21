@@ -56,6 +56,24 @@ test('case002 結構符合任務要求：6 claims／4 documents／4 NPC，含 fa
   assert.ok(verdicts.includes('unsupported'), '至少一條 unsupported');
 });
 
+test('case002 自帶場景清單：學園中央廚房是案件場景，NPC 與文件位置都在清單內且有場景圖', () => {
+  const scenes = Object.keys(case002.scenes);
+  assert.ok(scenes.includes('canteen'), 'case002 應含 canteen 場景');
+  assert.equal(case002.scenes.canteen, '學園中央廚房');
+  for (const npc of case002.npcs) {
+    assert.ok(scenes.includes(npc.scene), `${npc.name} 的場景 ${npc.scene} 不在案件場景清單`);
+  }
+  for (const doc of case002.documents) {
+    assert.ok(scenes.includes(doc.location), `${doc.title} 的 location ${doc.location} 不在案件場景清單`);
+  }
+  // 每個場景都要有對應的場景圖（scenes.js 以 src/art/<scene>.webp 載入）。
+  for (const scene of scenes) {
+    assert.ok(existsSync(fileURLToPath(new URL(`../src/art/${scene}.webp`, import.meta.url))), `場景圖缺少：${scene}.webp`);
+  }
+  // case001 未定義 scenes → 沿用全域 SCENES（向後相容）。
+  assert.equal(case001.scenes, undefined);
+});
+
 test('case002 scoring 與 case001 六權重一致（多案件化不改計分）', () => {
   assert.deepEqual(case002.scoring, case001.scoring);
   const keys = ['claimWeight', 'falsePositivePenalty', 'followUpWeight', 'evidenceLinkWeight', 'decisionWeight', 'evidencePickWeight'];

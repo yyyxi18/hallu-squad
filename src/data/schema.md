@@ -10,6 +10,11 @@ export const case001 = {
     question: "學校要不要採用這套 AI 學習系統？",
   },
 
+  // 可選：案件自帶場景清單與名稱。未定義時用全域 SCENES（hub/school/archive）。
+  // 每個 key 對應場景圖 src/art/<key>.webp；document.location 與 npc.scene 可使用這些 key。
+  // case002 example：
+  // scenes: { hub: "幻覺調查局", canteen: "學園中央廚房", archive: "中央資料庫" },
+
   // AI 評估報告的主張，每條都要能被標記
   claims: [
     {
@@ -44,7 +49,7 @@ export const case001 = {
       title: "文件標題",
       source: "出處（誰發布）",
       date: "2024-03",
-      location: "hub" | "school" | "archive", // 在哪個場景取得
+      location: "hub" | "school" | "archive" | 案件自帶場景 key（如 "canteen"）, // 在哪個場景取得
       body: "文件內文（可含 \\n 段落，純文字）",
       note: "選填：圖書館員/老師提示的看點",
     },

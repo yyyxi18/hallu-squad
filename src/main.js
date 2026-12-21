@@ -233,7 +233,9 @@ function renderWorkspace() {
   const nav = document.createElement('nav');
   nav.className = 'scene-nav';
   nav.setAttribute('aria-label', '場景導覽');
-  for (const [id, label] of Object.entries(SCENES)) {
+  // 案件可自帶場景清單（caseData.scenes）；未定義時用全域 SCENES。
+  const scenes = ctx.caseData?.scenes || SCENES;
+  for (const [id, label] of Object.entries(scenes)) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'nav-btn';

@@ -90,7 +90,7 @@ export const DECISIONS = [
 export function createInitialState() {
   return {
     phase: 'title',        // title | briefing | investigate | followup | decision | results | ending
-    scene: 'hub',          // hub | school | archive
+    scene: 'hub',          // 預設回到調查局；各案件的場景清單由 caseData.scenes 或 SCENES 決定
     view: 'scene',         // 調查階段視圖：scene | board | report
     marks: {},             // claimId -> 標記（VERDICT_IDS 之一）
     boardClaims: [],       // 已上證據板的主張 id
