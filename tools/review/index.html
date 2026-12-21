@@ -60,6 +60,13 @@
   #startForm { max-width: 560px; margin: 40px auto; }
   #toast { position: fixed; bottom: 18px; right: 18px; background: var(--panel2); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px; display: none; max-width: 420px; font-size: 14px; z-index: 10; }
   .statusline { font-size: 13px; color: var(--muted); margin: 6px 0; }
+  #publishOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: none; z-index: 20; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 40px 16px; }
+  #publishPanel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: 720px; width: 100%; padding: 18px 20px; }
+  #publishPanel h2 { margin: 0 0 8px; font-size: 16px; }
+  #publishPanel pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--muted); background: var(--panel2); border-radius: 6px; padding: 8px 10px; }
+  #publishPanel .err { color: #e8a1a1; font-size: 13px; margin: 3px 0; }
+  #publishPanel .warn { color: #e6c07b; font-size: 13px; margin: 3px 0; }
+  #publishPanel .okline { color: #9fd3a8; font-size: 14px; margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -93,6 +100,12 @@
   </section>
 </main>
 <div id="toast"></div>
+<div id="publishOverlay">
+  <div id="publishPanel">
+    <div id="publishBody"></div>
+    <div class="actions"><button id="publishCloseBtn">關閉</button></div>
+  </div>
+</div>
 <script>
 'use strict';
 const VERDICT_LABELS = {
@@ -124,7 +137,12 @@ async function api(url, options) {
   const res = await fetch(url, options);
   let data = null;
   try { data = await res.json(); } catch { /* 無 body */ }
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const error = new Error(data?.error || `HTTP ${res.status}`);
+    error.status = res.status;
+    error.data = data;
+    throw error;
+  }
   return data;
 }
 
@@ -582,12 +600,62 @@ $('#newDraftBtn').addEventListener('click', async () => {
   }
 });
 
-$('#publishBtn').addEventListener('click', () => {
-  const v = S.validation;
-  const lines = [];
-  if (v?.ok) lines.push('R0 驗證：通過（' + v.warnings.length + ' 則警告）');
-  else lines.push('R0 驗證：仍有 ' + (v?.errors.length ?? '?') + ' 個錯誤');
-  alert(lines.join('\n') + '\n\n發布與案件檔寫入（src/data/cases/＋註冊表）為 R3 功能，尚未實作。\n目前審閱狀態已存 tmp/review-state.json。');
+// ===== 發布案件（R3 發布管線）=====
+
+function showPublishPanel(html) {
+  $('#publishBody').innerHTML = html;
+  $('#publishOverlay').style.display = 'flex';
+}
+
+$('#publishCloseBtn').addEventListener('click', () => { $('#publishOverlay').style.display = 'none'; });
+
+$('#publishBtn').addEventListener('click', async () => {
+  const btn = $('#publishBtn');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/case-publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const e = data.published;
+    const lines = [
+      '<h2>✅ 發布成功</h2>',
+      `<div class="okline">案件檔：<code>${esc(e.path)}</code>（${esc(e.id)}，v${e.version}）</div>`,
+      `<div class="okline">註冊表條目已寫回 src/engine/case-registry.js。</div>`,
+      '<pre>' + esc(JSON.stringify(e, null, 2)) + '</pre>',
+    ];
+    if (data.warnings?.length) {
+      lines.push('<h2>警告（不擋發布，請教師確認）</h2>');
+      for (const w of data.warnings) lines.push(`<div class="warn">［警告］${esc(w.path)}：${esc(w.message)}</div>`);
+    }
+    lines.push(`<div class="hint">${esc(data.note || '')}審閱會話已保留，可供查閱或改版發布。</div>`);
+    showPublishPanel(lines.join(''));
+    toast('✅ 發布成功：' + e.path, 8000);
+    await refresh();
+  } catch (error) {
+    const d = error.data || {};
+    let body;
+    if (error.status === 409 || d.reason === 'review-incomplete') {
+      const p = d.progress;
+      body = '<h2>⏳ 無法發布：未完成審閱</h2>'
+        + `<div class="err">${esc(error.message)}</div>`
+        + (p ? `<div class="hint">已核准 ${p.approved}／剔除 ${p.rejected}／待審 ${p.pending}／共 ${p.total} 項。`
+          + '請在左側樹逐項完成「核准」或「剔除」後再發布。</div>' : '');
+    } else if (error.status === 422 || d.reason === 'validation-errors') {
+      body = '<h2>❌ 無法發布：R0 驗證錯誤</h2>'
+        + `<div class="err">${esc(error.message)}</div>`
+        + (d.errors || []).map((x) => `<div class="err">［錯誤］${esc(x.path)}：${esc(x.message)}</div>`).join('')
+        + '<div class="hint">請回到審閱面板修正上述項目（改寫或剔除）後再發布。</div>';
+    } else {
+      body = '<h2>❌ 發布失敗</h2>'
+        + `<div class="err">${esc(error.message)}</div>`
+        + (d.note ? `<div class="hint">${esc(d.note)}</div>` : '');
+    }
+    showPublishPanel(body);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 refresh().catch((error) => {

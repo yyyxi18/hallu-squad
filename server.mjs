@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,8 @@ import {
   sanitizeNpcInput, sanitizeEndingInput, sanitizeHintsInput,
 } from './src/data/case-template.js';
 import { validateCase } from './src/engine/case-validator.js';
+import { listCases } from './src/engine/case-registry.js';
+import { publishReviewedCase, insertRegistryEntry } from './src/engine/case-publisher.js';
 import {
   createReviewSession, decide, reviewProgress, assembleReviewedCase,
   parseItemPath, setDraftItem, listItems,
@@ -67,6 +70,79 @@ function saveReviewState(session) {
 }
 
 let reviewSession = loadReviewState();
+
+// ===== 發布管線（R3）=====
+// 註冊表寫回策略：case-registry.js 是前端（dynamic import）與後端（Node import）共用的
+// 單一來源，條目必須持久化到檔案，因此採「文字插入」：在 CASE_REGISTRY 陣列開頭後
+// 插入新條目、其餘內容不動。選擇此做法而非「改成可寫入的 export 後 push」的原因：
+// push 只改記憶體、重啟即失，終究仍需寫回檔案；且文字插入不改 registrations 的
+// 靜態結構，tests/case-registry.test.js 無需更動。寫回後以 node --check 驗證語法，
+// 失敗即回滾原檔，避免寫壞註冊表。
+const REGISTRY_FILE = fileURLToPath(new URL('src/engine/case-registry.js', import.meta.url));
+
+/** 把發布條目寫回 case-registry.js（文字插入＋語法驗證＋失敗回滾） */
+function updateRegistryFile(entry) {
+  let original = null;
+  try {
+    original = readFileSync(REGISTRY_FILE, 'utf8');
+    const updated = insertRegistryEntry(original, entry);
+    if (updated === null) return { ok: false, error: 'case-registry.js 找不到 CASE_REGISTRY 標記，無法寫回條目' };
+    writeFileSync(REGISTRY_FILE, updated);
+    execFileSync(process.execPath, ['--check', REGISTRY_FILE], { stdio: 'pipe' });
+    return { ok: true };
+  } catch (error) {
+    if (original !== null) {
+      try { writeFileSync(REGISTRY_FILE, original); } catch { /* 回滾失敗交由日誌呈现 */ }
+    }
+    return { ok: false, error: error.message || String(error) };
+  }
+}
+
+/** 發布目前審閱會話的案件（POST /api/case-publish）。
+ * 發布成功後保留審閱會話（不清除）：供教師查閱與後續改版發布；
+ * 若要開新草稿，面板的「新草稿」按鈕本就有 discard 確認，不會誤覆蓋。 */
+async function casePublish(req, res) {
+  if (!reviewSession) {
+    sendJson(res, 400, { ok: false, error: '目前沒有審閱中的草稿，請先生成草稿' });
+    return;
+  }
+  const result = publishReviewedCase(reviewSession, {
+    existingEntries: listCases(),
+    baselineClaims: case001.claims.map((c) => c.text),
+  });
+  if (!result.ok) {
+    if (result.reason === 'review-incomplete') {
+      // 區分「未完成審閱」與「R0 驗證錯誤」（審閱面板據此顯示不同錯誤清單）
+      sendJson(res, 409, { ok: false, reason: result.reason, error: result.message, progress: result.progress });
+      return;
+    }
+    if (result.reason === 'validation-errors') {
+      sendJson(res, 422, { ok: false, reason: result.reason, error: result.message, errors: result.errors, warnings: result.warnings });
+      return;
+    }
+    sendJson(res, 400, { ok: false, reason: result.reason, error: result.message });
+    return;
+  }
+  const registryResult = updateRegistryFile(result.entry);
+  if (registryResult.ok) {
+    sendJson(res, 200, {
+      ok: true,
+      published: result.entry,
+      caseData: result.caseData,
+      warnings: result.warnings,
+      reviewKept: true,
+      note: '審閱會話已保留供查閱；重新啟動 server.mjs 後首頁可選案。',
+    });
+    return;
+  }
+  // 案件檔已寫入但註冊表寫回失敗：不回滾案件檔（重試發布會以相同 id 與版號覆蓋，冪等）
+  sendJson(res, 500, {
+    ok: false,
+    published: result.entry,
+    registryError: registryResult.error,
+    note: '案件檔已寫入，但註冊表條目寫回失敗；請修正 case-registry.js 後重新發布（同版號覆蓋，不會重複累加）。',
+  });
+}
 
 /** 審閱預覽驗證：對「審閱後案件」跑 R0 驗證器（警告不擋、列表呈現給教師） */
 function reviewValidation() {
@@ -850,6 +926,15 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/api/case-review' && req.method === 'POST') {
     await caseReview(req, res);
+    return;
+  }
+  // ===== 發布管線（R3）=====
+  if (path === '/api/case-publish' && req.method === 'POST') {
+    await casePublish(req, res);
+    return;
+  }
+  if (path === '/api/cases' && req.method === 'GET') {
+    sendJson(res, 200, listCases());
     return;
   }
   if (path === '/review' && ['GET', 'HEAD'].includes(req.method)) {
