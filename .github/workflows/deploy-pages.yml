@@ -21,6 +21,7 @@ jobs:
         run: |
           mkdir site
           git archive HEAD index.html first-person.html 幻覺調查局.html src | tar -x -C site
+          cp 幻覺調查局.html site/intro.html
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
