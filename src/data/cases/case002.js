@@ -285,7 +285,7 @@ export const case002 = {
       role: "城市新聞社主編",
       scene: "news",
       // 中央編輯臺前的主編；造型見 phase-b/case002/editor.webp。
-      pos: [50, 44],
+      pos: [50, 34],
       greeting:
         "我是主編。快訊排今晚六點推送，AI 草稿的標題是「河岸步道全線封閉七天」，讀者已經開始質疑。我委託你在發布前查清楚：封閉的地點、時間和原因。",
       dialogues: [
@@ -329,7 +329,7 @@ export const case002 = {
       role: "城市新聞社記者",
       scene: "news",
       // 左側新聞稿公布欄旁的記者；造型見 phase-b/case002/reporter.webp。
-      pos: [22, 52],
+      pos: [28, 18],
       greeting:
         "我是這則新聞的記者，整段訪談我都錄音了。我問了什麼、對方說了什麼，原始逐字稿都給你。",
       dialogues: [
@@ -364,7 +364,7 @@ export const case002 = {
       role: "城市新聞社查證編輯",
       scene: "news",
       // 後牆媒體檔案櫃前的查證編輯；造型見 phase-b/case002/fact-check-editor.webp。
-      pos: [68, 36],
+      pos: [67, 20],
       greeting:
         "我是查證編輯，負責查證檯。這份草稿有幾段沒跑過查證。我可以告訴你問題在哪，但最後的比對，得你自己做。",
       dialogues: [
@@ -402,7 +402,7 @@ export const case002 = {
       scene: "news",
       // 僅透過電話出場：站位設在右側倒數看板與電話處（造型見 phase-b/case002/source-contact.webp）。
       // 建議 scenes.js 以「電話」熱點呼叫 talkTo('n4')，不另立人物熱點。
-      pos: [84, 56],
+      pos: [88, 54],
       greeting:
         "（電話接通）你好，我是河岸步道管理站的郭明哲。施工的事，你問，我知的一定說清楚。",
       dialogues: [

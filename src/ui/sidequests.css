@@ -1,0 +1,245 @@
+/* src/ui/sidequests.css — §8 支線任務板樣式。沿用全站 design tokens（paper／brass／green）。 */
+
+.sq-intro {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ── 清單 view ── */
+.sq-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.sq-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  padding: 14px 16px;
+  background: var(--paper-light);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+.sq-card:hover {
+  border-color: var(--brass-light);
+  box-shadow: 0 3px 10px rgba(37, 53, 47, 0.10);
+  transform: translateY(-1px);
+}
+.sq-card.done {
+  background: var(--accent-soft);
+  border-color: var(--good);
+  cursor: pointer;
+}
+.sq-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.sq-card-title {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+}
+.sq-card-badge {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--good);
+  border: 1px solid var(--good);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: rgba(50, 116, 88, 0.08);
+}
+.sq-card-summary {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.sq-card-goal {
+  font-size: 13px;
+  color: var(--ink);
+}
+.sq-card-reward {
+  font-size: 12px;
+  color: var(--brass);
+}
+
+/* ── 操作 view ── */
+.sq-activity { display: flex; flex-direction: column; gap: 12px; }
+.sq-back { align-self: flex-start; }
+.sq-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 21px;
+}
+.sq-goal {
+  margin: 0;
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 600;
+}
+.sq-area { display: flex; flex-direction: column; gap: 12px; }
+
+/* ── 完成結算 ── */
+.sq-complete {
+  border: 1px solid var(--good);
+  background: rgba(50, 116, 88, 0.07);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sq-complete.already {
+  border-color: var(--line);
+  background: var(--paper-dark);
+}
+.sq-complete h4 { margin: 0; font-family: var(--serif); font-size: 17px; color: var(--good); }
+.sq-complete.already h4 { color: var(--muted); }
+.sq-complete p { margin: 0; font-size: 14px; line-height: 1.6; }
+.sq-complete-reward { color: var(--brass); font-weight: 600; }
+.sq-complete-levelup { color: var(--amber); font-weight: 700; }
+.sq-complete-note { color: var(--muted); font-size: 13px; }
+
+/* ── 機制一：collect ── */
+.sq-collect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.sq-loc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--paper-light);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink);
+  transition: border-color 0.15s, background 0.15s;
+}
+.sq-loc-card:hover:not(:disabled) { border-color: var(--brass-light); }
+.sq-loc-card:disabled { cursor: default; }
+.sq-loc-card.done {
+  border-color: var(--good);
+  background: rgba(50, 116, 88, 0.06);
+}
+.sq-loc-label { font-size: 14px; font-weight: 600; }
+.sq-loc-find {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+  border-top: 1px dashed var(--line);
+  padding-top: 6px;
+}
+.sq-loc-note {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* ── 機制二：quiz ── */
+.sq-clues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--paper-dark);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+.sq-clue { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+.sq-question { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.sq-options { display: flex; flex-direction: column; gap: 8px; }
+.sq-option {
+  text-align: left;
+  padding: 11px 14px;
+  background: var(--paper-light);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.5;
+  transition: border-color 0.15s, background 0.15s;
+}
+.sq-option:hover:not(:disabled) { border-color: var(--brass-light); }
+.sq-option:disabled { cursor: default; opacity: 0.85; }
+.sq-option.correct {
+  border-color: var(--good);
+  background: rgba(50, 116, 88, 0.12);
+  font-weight: 600;
+}
+.sq-option.wrong {
+  border-color: var(--bad);
+  background: rgba(155, 73, 68, 0.08);
+  color: var(--bad);
+}
+.sq-feedback {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--paper-dark);
+}
+.sq-feedback.ok { border-color: var(--good); background: rgba(50, 116, 88, 0.08); color: var(--good); }
+.sq-feedback.no { border-color: var(--bad); background: rgba(155, 73, 68, 0.07); color: var(--bad); }
+
+/* ── 機制三：sort ── */
+.sq-sort-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+.sq-sort-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 13px 14px;
+  background: var(--paper-light);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ink);
+  transition: border-color 0.15s, background 0.15s;
+}
+.sq-sort-card:hover:not(:disabled) { border-color: var(--brass-light); }
+.sq-sort-card:disabled { cursor: default; }
+.sq-sort-card.picked { border-color: var(--brass); background: rgba(220, 175, 114, 0.12); }
+.sq-sort-label { font-size: 14px; font-weight: 600; }
+.sq-sort-year { font-size: 12.5px; color: var(--brass); }
+.sq-sort-badge {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--brass);
+  color: #fffaf1;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(37, 53, 47, 0.25);
+}
+.sq-sort-reset { align-self: flex-start; }

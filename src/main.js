@@ -19,6 +19,7 @@ import { openDialogue } from './ui/dialog.js';
 import { openInterview } from './ui/interview.js';
 import { openReportLab } from './ui/report-gen.js';
 import { openToolsOverlay } from './ui/tools.js';
+import { openSideQuestsPanel } from './ui/sidequests.js';
 import { openStageFlavor } from './ui/stage-flavors.js';
 import {
   renderTitle, renderBriefing, renderFollowUp,
@@ -125,6 +126,7 @@ const ctx = {
   openTerminal: () => openTerminalPanel(),
   openProfile: () => openProfilePanel(),
   openTools: () => openToolsOverlay(ctx),
+  openSideQuests: () => openSideQuestsPanel(ctx),
   /** 讀取跨案件調查員檔案（含技能）；供 UI 判斷解鎖與能力。 */
   getProfile: () => loadProfile(localStorage),
   /**
