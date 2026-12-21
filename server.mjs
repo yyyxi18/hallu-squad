@@ -41,6 +41,46 @@ function logModelIssue(where, error) {
   console.error(`[model] ${where} 呼叫失敗：${msg}`);
 }
 
+// 共用的模型呼叫：實測發現 qwen4-35b-a3b 是推理型模型，可能把 max_tokens 全部用在
+// 內部推理（reasoning_tokens 用盡、content 回傳 null、finish_reason 為 length），
+// 因此空內容時以相同參數自動重試一次。
+const MODEL_REQUEST_TIMEOUT_MS = 20000;
+
+async function chatCompletion(messages, { maxTokens, temperature = 0.7 }) {
+  if (!endpoint) throw new Error('模型服務未設定');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MODEL_REQUEST_TIMEOUT_MS);
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(endpoint + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
+        },
+        body: JSON.stringify({
+          model: model || undefined,
+          messages,
+          max_tokens: maxTokens,
+          temperature,
+          stream: false,
+        }),
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
+      const data = await response.json();
+      const text = data?.choices?.[0]?.message?.content;
+      if (typeof text === 'string' && text.trim()) return text.trim();
+      // content 為空（推理用盡 token）→ 重試一次；日誌記錄第一次失敗原因
+      if (attempt === 0) logModelIssue('chat-completion:retry', new Error('模型回傳空內容（推理型模型可能把 token 用在了內部推理），自動重試'));
+    }
+    throw new Error('模型回傳空內容（可能把 token 用在了內部推理）');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function instructorHint(req, res) {
   if (!endpoint) {
     res.writeHead(204).end();
@@ -81,27 +121,11 @@ async function instructorHint(req, res) {
   ].filter(Boolean).join('\n');
 
   try {
-    const response = await fetch(endpoint + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
-      },
-      body: JSON.stringify({
-        model: model || undefined,
-        messages: [{ role: 'system', content: persona }, { role: 'user', content: context }],
-        max_tokens: 1000,
-        temperature: 0.7,
-        stream: false,
-      }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
-    const data = await response.json();
-    const hint = data?.choices?.[0]?.message?.content;
-    if (typeof hint !== 'string' || !hint.trim()) throw new Error('模型未提供提示');
-    sendJson(res, 200, { hint: hint.trim() });
+    const hint = await chatCompletion(
+      [{ role: 'system', content: persona }, { role: 'user', content: context }],
+      { maxTokens: 1800, temperature: 0.7 }
+    );
+    sendJson(res, 200, { hint });
   } catch (error) {
     logModelIssue('instructor-hint', error);
     sendJson(res, 502, { error: '模型服務暫時無法提供提示' });
@@ -128,30 +152,13 @@ function buildInterviewContext(character, question, priorReplies) {
 }
 
 async function callInterviewModel(character, question, priorReplies) {
-  const response = await fetch(endpoint + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
-    },
-    body: JSON.stringify({
-      model: model || undefined,
-      messages: [
-        { role: 'system', content: character.persona },
-        { role: 'user', content: buildInterviewContext(character, question, priorReplies) },
-      ],
-      max_tokens: 500,
-      temperature: 0.8,
-      stream: false,
-    }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供回覆');
-  return text.trim();
+  return chatCompletion(
+    [
+      { role: 'system', content: character.persona },
+      { role: 'user', content: buildInterviewContext(character, question, priorReplies) },
+    ],
+    { maxTokens: 1600, temperature: 0.8 }
+  );
 }
 
 async function interviewRound(req, res) {
@@ -253,29 +260,13 @@ async function callQuestionModel(claims, docs) {
     '',
     '請生成 3 則追問問題。只輸出 JSON 字串陣列，例如 ["問題一","問題二","問題三"]。',
   ];
-  const response = await fetch(endpoint + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
-    },
-    body: JSON.stringify({
-      model: model || undefined,
-      messages: [
-        { role: 'system', content: QUESTION_PERSONA },
-        { role: 'user', content: lines.join('\n') },
-      ],
-      max_tokens: 400,
-      temperature: 0.7,
-      stream: false,
-    }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供問題');
+  const text = await chatCompletion(
+    [
+      { role: 'system', content: QUESTION_PERSONA },
+      { role: 'user', content: lines.join('\n') },
+    ],
+    { maxTokens: 1200, temperature: 0.7 }
+  );
   // 容忍模型包 code fence 或前後說明文字：取第一個 [ 到最後一個 ] 再解析。
   const start = text.indexOf('[');
   const end = text.lastIndexOf(']');
@@ -378,30 +369,14 @@ async function callReportModel(topic, claims, docs) {
     '',
     '請輸出報告本體（第一行標題，接著摘要與條列主張）。',
   ];
-  const response = await fetch(endpoint + '/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
-    },
-    body: JSON.stringify({
-      model: model || undefined,
-      messages: [
-        { role: 'system', content: REPORT_PERSONA },
-        { role: 'user', content: lines.join('\n') },
-      ],
-      max_tokens: 900,
-      temperature: 0.8,
-      stream: false,
-    }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error('模型服務回應失敗（HTTP ' + response.status + '）');
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('模型未提供報告');
-  return text.trim().slice(0, REPORT_MAX_CHARS);
+  const text = await chatCompletion(
+    [
+      { role: 'system', content: REPORT_PERSONA },
+      { role: 'user', content: lines.join('\n') },
+    ],
+    { maxTokens: 2400, temperature: 0.8 }
+  );
+  return text.slice(0, REPORT_MAX_CHARS);
 }
 
 async function reportGenerate(req, res) {
