@@ -482,6 +482,13 @@ input[type="checkbox"] { accent-color: var(--green); }
   .score-table th, .score-table td { padding: 6px 5px; font-size: 12px; }
   .title-screen { background-image: linear-gradient(90deg, #102323eb, #10232368), url('./art/hub.webp'); }
 }
+@media (max-width: 480px) {
+  .brand { font-size: 15px; letter-spacing: .06em; gap: 8px; }
+  .masthead-actions { gap: 6px; }
+  .masthead-actions .btn { padding: 4px 8px; font-size: 12px; }
+  .scene-nav { left: 10px; right: 10px; }
+  .nav-btn { padding: 5px 7px; font-size: 11px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }

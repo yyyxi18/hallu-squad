@@ -216,7 +216,11 @@ function renderMasthead() {
   restart.addEventListener('click', () => {
     if (confirm('確定要重新開始？目前的調查進度會清除。')) ctx.newGame();
   });
-  header.append(title, caseId, pickCase, restart);
+  // 兩顆按鈕包在一格，避免 grid 第四個子元素掉到第二行（頂列跑版根因）。
+  const actions = document.createElement('div');
+  actions.className = 'masthead-actions';
+  actions.append(pickCase, restart);
+  header.append(title, caseId, actions);
   return header;
 }
 

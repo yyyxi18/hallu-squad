@@ -29,8 +29,8 @@ const NPC_FALLBACK_POSITIONS = [
 
 /**
  * 案件可自帶 npc.pos（[x%, y%]）指定熱點位置；未指定時用 id 對照表，
- * 再沒有就用備援座標。case002 的方主任、周組員在場景圖中沒有對應人物，
- * 改放在空地（牆面）位置，避免熱點落在其他案件的人物身上。
+ * 再沒有就用備援座標。case002 的方主任、周老師用 pos 站在場景圖既有人物
+ * 的位置上（右側男性、中央女性），不再浮在空地。
  */
 function npcHotspots(ctx, scene) {
   const npcs = (ctx.caseData && ctx.caseData.npcs) || [];

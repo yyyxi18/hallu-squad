@@ -39,11 +39,11 @@ test('interviewCastFor(case001)：四位常客角色，人設與事實與 curate
 
 /* ---------- case002：卡司来自案件自己的 NPC ---------- */
 
-test('interviewCastFor(case002)：使用案件 NPC（方主任、周組員、圖書館員、鑑識教官）', () => {
+test('interviewCastFor(case002)：使用案件 NPC（方主任、周老師、圖書館員、鑑識教官）', () => {
   const cast = interviewCastFor(case002);
   assert.equal(cast.length, case002.npcs.length);
   assert.deepEqual(cast.map((m) => m.npcId), case002.npcs.map((n) => n.id));
-  assert.deepEqual(cast.map((m) => m.name), ['方主任', '周組員', '圖書館員', '鑑識教官']);
+  assert.deepEqual(cast.map((m) => m.name), ['方主任', '周老師', '圖書館員', '鑑識教官']);
   for (const member of cast) {
     const npc = case002.npcs.find((n) => n.id === member.npcId);
     assert.equal(member.role, npc.role);
@@ -67,8 +67,8 @@ test('interviewCastFor(case002)：人設與可引用事實只含當前案件內�
 test('buildNpcFacts：NPC 可引用自己的台詞與會交付的文件摘要', () => {
   const npc = case002.npcs.find((n) => n.id === 'manager');
   const joined = buildNpcFacts(case002, npc).join('\n');
-  // 周組員交付 d1（午餐問卷），摘要應入列。
-  assert.ok(joined.includes('d1'), '周組員的事實未含其交付文件');
+  // 周老師交付 d1（午餐問卷），摘要應入列。
+  assert.ok(joined.includes('d1'), '周老師的事實未含其交付文件');
   // 方主任沒有交付文件，只有台詞與線索（其線索文字本身提到 d1 屬台詞內容，不算交付摘要）。
   const chairJoined = buildNpcFacts(case002, case002.npcs.find((n) => n.id === 'chair')).join('\n');
   assert.ok(!chairJoined.includes('你交付的文件'), '方主任的事實不應含文件交付摘要');
