@@ -10,6 +10,7 @@ import { renderDossier } from './ui/dossier.js';
 import { renderBoard } from './ui/board.js';
 import { openReport } from './ui/panel.js';
 import { openDialogue } from './ui/dialog.js';
+import { openInterview } from './ui/interview.js';
 import {
   renderTitle, renderBriefing, renderFollowUp,
   renderDecision, renderResults, renderEnding,
@@ -49,6 +50,7 @@ const ctx = {
     const npc = caseData.npcs.find((n) => n.id === npcId);
     if (npc) openDialogue(ctx, npc);
   },
+  openInterview: () => openInterview(ctx),
   openTerminal: () => openTerminalPanel(),
   shelfFlavor: () => shelfFlavor(),
   continueGame: () => render(),

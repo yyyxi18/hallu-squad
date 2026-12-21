@@ -49,6 +49,7 @@ export function createInitialState() {
     decision: null,        // adopt | conditional | hold
     evidencePicks: [],     // 結案時勾選的支持證據文件 id
     hintsUsed: 0,          // 已索取的教官提示數
+    interviewHistory: [],  // 四人圓桌訪談對話紀錄（{speaker,name,text,source}）
     started: false,        // 是否已接案（供繼續遊戲判斷）
   };
 }

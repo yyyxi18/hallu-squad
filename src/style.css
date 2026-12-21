@@ -464,3 +464,95 @@ input[type="checkbox"] { accent-color: var(--green); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+/* ===== 四人圓桌訪談（src/ui/interview.js）===== */
+.interview-wrap { display: flex; flex-direction: column; gap: 12px; }
+
+/* 角色名牌列：四格，窄屏換行 */
+.interview-plates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.iv-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 6px 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.iv-plate-avatar { font-size: 24px; line-height: 1.2; }
+.iv-plate-name { font-weight: 750; font-size: 13px; }
+.iv-plate-role { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.iv-plate-status { margin-top: 3px; min-height: 18px; font-size: 11px; color: var(--muted); }
+
+/* 來源徽章：模型＝沉穩綠；備援＝琥珀色警示 */
+.iv-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.iv-badge.model { background: var(--accent-soft); border-color: #a7bca9; color: var(--green); }
+.iv-badge.fallback { background: #f3e7cd; border-color: #d2af74; color: var(--amber); }
+
+/* 對話串捲動區 */
+.interview-log {
+  max-height: 50vh;
+  min-height: 170px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  scrollbar-color: #aaa08a transparent;
+}
+.iv-msg { display: flex; }
+.iv-msg-player { justify-content: flex-end; }
+.iv-bubble-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.iv-bubble-head strong { font-size: 13px; }
+.iv-role { color: var(--muted); font-size: 11.5px; }
+.iv-note { align-self: center; max-width: 100%; }
+
+/* 生成中：脈衝動畫 */
+@keyframes iv-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.iv-msg.is-pending .bubble { animation: iv-pulse 1.4s ease-in-out infinite; }
+.iv-pending-text { color: var(--muted); }
+
+/* 提問列 */
+.interview-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.interview-ask-row { display: flex; gap: 8px; }
+.interview-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--paper-light);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.interview-count { text-align: right; color: var(--muted); font-size: 12px; }
+.interview-samples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.interview-sample-btn { text-align: left; font-size: 12px; font-weight: 550; }
+
+/* 底部按鈕列 */
+.interview-foot { display: flex; justify-content: space-between; gap: 8px; }
+
+@media (max-width: 760px) {
+  .interview-plates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .interview-log { max-height: 44vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iv-msg.is-pending .bubble { animation: none; }
+}
